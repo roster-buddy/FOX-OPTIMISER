@@ -47,3 +47,23 @@ echo 'Refreshing measured import/export history...'
 credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/backfill.py
 echo 'Recovering supplier-calculated Home/EV cost estimates...'
 credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/kraken_costs.py "$@"
+
+# Optional inverter report. This independent read must not turn a completed
+# Octopus refresh into a failure if the FoxCloud account/report is unavailable.
+foxcloud_credentials() {
+  "${docker[@]}" exec homeassistant python -c 'import json,sys
+try:
+    entries=json.load(open("/config/.storage/core.config_entries"))["data"]["entries"]
+    configs=[{**e.get("data",{}),**e.get("options",{})} for e in entries if e.get("domain")=="foxess"]
+    configs=[c for c in configs if c.get("apiKey") and c.get("deviceSN")]
+    if len(configs)!=1: raise ValueError("Expected one FoxESS device")
+    c=configs[0]
+    print(json.dumps({"apiKey":c["apiKey"],"deviceSN":c["deviceSN"],"api_domain":c.get("api_domain","https://www.foxesscloud.com")}))
+except Exception:
+    print("FoxCloud configuration unavailable or ambiguous; no credentials printed.",file=sys.stderr)
+    sys.exit(1)'
+}
+echo 'Recovering inverter daily energy reports (read only)...'
+if ! foxcloud_credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/foxcloud_history.py "$@"; then
+  echo 'FoxCloud report refresh unavailable; existing inverter and Octopus records retained.'
+fi
