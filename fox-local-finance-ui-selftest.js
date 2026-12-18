@@ -47,8 +47,15 @@ data.foxcloud={latestRetrievedAt:1797360300,lifetime:inverter,months:[{month:'20
 const sampleSummary={days:1,power:{charge:{kwh:7,days:1},discharge:{kwh:5,days:1},pv:{kwh:0,days:1},meter2:{kwh:1,days:1}},
  nominalAdjustedGap:{value:1,days:1},overlapExport:{value:.5,days:1},overlapRevenue:{value:.06,days:1},overlapIntervals:1};
 data.foxcloudSamples={nominalCapacityKwh:10,lifetime:sampleSummary,months:[{month:'2026-12',...sampleSummary}]};
+const demoSummary={days:1,matchedDays:1,completeDays:0,expectedIntervals:48,matchedIntervals:46,assumedRateIntervals:2,
+ netGbp:-.15,houseAvoidedGbp:.20,assumedHouseKwh:1,attributedExportGbp:.12,attributedExportKwh:1,
+ gridChargeCostGbp:.35,gridChargeKwh:5,solarOpportunityGbp:.12,otherChargeKwh:1,
+ exportUpliftGbp:0,netWithoutHouseGbp:-.35,evExcludedKwh:1};
+data.batteryDemo={lifetime:demoSummary,months:[{month:'2026-12',...demoSummary}],
+ days:[{day:day.day,...demoSummary}],assumptions:['Fixture conditional assumption'],forecastReason:'No forecast from this conditional partial-interval demonstration.'};
+let rootCreated=false;
 const document={body:node(),readyState:'complete',querySelectorAll:()=>[],getElementById:()=>null,
- createElement:tag=>tag==='section'?panel:node(tag),addEventListener(){},dispatchEvent(){}};
+ createElement:tag=>tag==='section'&&!rootCreated?(rootCreated=true,panel):node(tag),addEventListener(){},dispatchEvent(){}};
 const window={};
 const requests=[];
 const ctx={document,window,Intl,Date,Set,CustomEvent:function(){},setInterval(){},setTimeout(){},
@@ -74,12 +81,19 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  assert.match(all(finance),/not proof of battery origin or incremental battery income/);
  assert.match(all(finance),/Rewards outside that matched subtotal: £0.00/);
  assert.match(all(finance),/EV billing category/);
+ assert.match(all(finance),/Historical battery benefit · estimate only/);
+ assert.match(all(finance),/46\/48 matched half-hours/);
+ assert.match(all(finance),/−£0\.15/);
+ assert.match(all(finance),/Physical EV exclusion is not verified/);
+ assert.match(all(finance),/Daily estimated battery benefit/);
  assert.match(all(finance),/Aggregate amounts match within rounding tolerance/);
  assert.match(all(slots['[data-counters]']),/Unverified counter changes/);
  const selection=finance.children.find(e=>e.tagName==='select');
  selection.value='2026-11';selection.events.change();
  assert.match(all(finance),/0\/30 complete priced days/);
  assert(!all(finance).includes('£0.33'));
+ assert.match(all(finance),/No matching power, meter and price intervals/);
+ assert(!all(finance).includes('−£0.15'));
  assert.deepEqual(requests,['/api/live','/api/accounting']);
  console.log('LOCAL FINANCE UI PASS: monthly selection, daily table, coverage, missing data, separate estimate and read-only endpoints');
 })().catch(e=>{console.error(e);process.exitCode=1;});

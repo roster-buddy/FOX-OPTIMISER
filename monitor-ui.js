@@ -123,6 +123,49 @@
         paragraph(check,'Supplier estimate: import '+fmt(bill.estimated.importGbp)+' · export '+fmt(bill.estimated.exportGbp)+' · standing '+fmt(bill.estimated.standingGbp)+' · '+bill.supplierIntervals+'/'+bill.expectedIntervals+' estimated import intervals.');
         paragraph(check,bill.aggregateMatches?'Aggregate amounts match within rounding tolerance; interval costs remain estimates.':'Not fully reconciled. Differences (estimate minus bill): import '+fmt(bill.differences.importGbp)+', export '+fmt(bill.differences.exportGbp)+', standing '+fmt(bill.differences.standingGbp)+'. No estimated prices are promoted to verified costs.');
       }
+      const demo=data.batteryDemo;
+      if(demo){
+        const scenario=selection.value==='all'?demo.lifetime:demo.months.find(x=>x.month===selection.value);
+        const section=document.createElement('section');section.style.cssText='border:1px solid #b99047;border-radius:10px;padding:12px;margin:14px 0;background:#302c24';output.append(section);
+        paragraph(section,'Historical battery benefit · estimate only','h3');
+        if(!scenario?.matchedIntervals)paragraph(section,'No matching power, meter and price intervals for this period.');
+        else{
+          paragraph(section,scenario.matchedIntervals+'/'+scenario.expectedIntervals+' matched half-hours across '+scenario.matchedDays+'/'+scenario.days+' sampled calendar dates · '+scenario.completeDays+' entirely matched days. Earlier dates without power samples are excluded. Partial coverage may omit costs or benefits.');
+          const values=document.createElement('div');values.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';section.append(values);
+          for(const [title,value,note] of [
+            ['Conditional estimated benefit',fmt(scenario.netGbp),'Not verified battery savings'],
+            ['Assumed household import avoided',fmt(scenario.houseAvoidedGbp),kwh(scenario.assumedHouseKwh)+' · EV-billed intervals excluded'],
+            ['Attributed battery export receipts',fmt(scenario.attributedExportGbp),kwh(scenario.attributedExportKwh)+' · conditional origin'],
+            ['Grid charging cost',fmt(scenario.gridChargeCostGbp),kwh(scenario.gridChargeKwh)],
+            ['Foregone solar export value',fmt(scenario.solarOpportunityGbp),kwh(scenario.otherChargeKwh)+' · assumed exportable'],
+            ['Export uplift vs 12p',fmt(scenario.exportUpliftGbp),'Included in export receipts; do not add again'],
+            ['If no household benefit counted',fmt(scenario.netWithoutHouseGbp),'All matched charging debits still included'],
+          ]){
+            const tile=document.createElement('div');tile.style.cssText='background:#40372b;padding:12px;border-radius:9px;overflow-wrap:anywhere';values.append(tile);
+            paragraph(tile,title,'small');const amount=paragraph(tile,value,'strong');amount.style.cssText='display:block;font-size:1.3rem;margin:5px 0';paragraph(tile,note,'small');
+          }
+          paragraph(section,'Excluded from household benefit: '+kwh(scenario.evExcludedKwh)+' of estimated discharge in EV-billed intervals. Physical EV exclusion is not verified. '+scenario.assumedRateIntervals+' matched intervals used the assumed clock-band Home price.');
+          const detail=document.createElement('details');section.append(detail);
+          paragraph(detail,'Daily estimated battery benefit','summary');
+          const wrap=document.createElement('div');wrap.style.overflowX='auto';detail.append(wrap);
+          const table=document.createElement('table');table.style.cssText='width:100%;min-width:640px;border-collapse:collapse';wrap.append(table);
+          const header=table.createTHead().insertRow();
+          for(const label of ['Calendar day','Coverage','House avoided','Export receipts','Grid charge cost','Solar opportunity','Estimated net']){
+            const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);
+          }
+          const body=table.createTBody();
+          for(const d of demo.days.filter(x=>selection.value==='all'||x.day.startsWith(selection.value)).slice().reverse()){
+            const row=body.insertRow();
+            for(const value of [d.day,d.matchedIntervals+'/'+d.expectedIntervals,fmt(d.houseAvoidedGbp),fmt(d.attributedExportGbp),fmt(d.gridChargeCostGbp),fmt(d.solarOpportunityGbp),fmt(d.netGbp)]){
+              const cell=row.insertCell();cell.textContent=value;cell.style.cssText='padding:6px;border-top:1px solid #8b754c';
+            }
+          }
+        }
+        const policy=document.createElement('details');section.append(policy);
+        paragraph(policy,'How the estimate is calculated','summary');
+        for(const assumption of demo.assumptions||[])paragraph(policy,assumption);
+        paragraph(section,'Charge Pack rewards remain included in the separate recorded electricity ledger, not added again here. '+demo.forecastReason);
+      }
       const cloud=data.foxcloud;
       if(cloud){
         const report=selection.value==='all'?cloud.lifetime:cloud.months.find(x=>x.month===selection.value);

@@ -337,3 +337,42 @@ observed battery-discharge sample coverage and at least 0.02 kWh estimated
 discharge; it is an overlap diagnostic, not evidence that the export came
 from the battery or incremental profit. Do not add this revenue to the
 existing actual export ledger or put it in payback.
+
+### Conditional historical battery-benefit demonstration
+
+The amber panel in the local financial dashboard consumes the retained
+timestamped sample database directly (no additional cloud requests, no
+writes). It aligns charge/discharge sample integrals, actual utility meter
+import/export, dated export prices and reconciled supplier import-cost
+estimates by UTC half-hour. Up to 5% temporal sample gaps are allowed;
+observed energy is not inflated to fill the uncovered seconds. Coverage and
+partial-day subtotals are displayed, with no extrapolation to the missing
+early installation dates.
+
+This is deliberately a separate **conditional calculation**, not verified
+battery savings. It treats FoxCloud power as AC-equivalent and assigns
+charging up to meter import to grid charging; the remainder is assumed
+otherwise exportable solar. It assigns discharge up to metered export to
+battery export and the remainder to site-load offset. This cannot establish
+physical solar origin, concurrent solar export, actual conversion loss,
+or forced-export incremental profit. Any supplier EV-billed interval is
+excluded from household benefit, but absence of an EV billing category
+does not prove absence of physical EV charging. Home valuation uses the
+interval's weighted Home billing rate if available; otherwise the same
+civil day's observed Home tariff for the assumed 23:30–05:30 low window
+and standard hours. This fallback is counted explicitly and is not a
+verified historical marginal rate.
+
+Net = conditional household import avoided + attributed export receipts
+− grid charge cost − assumed solar export opportunity. All four components
+are evaluated at their own interval prices, not a daily peak price.
+Negative tariffs and results are kept. Uplift over 12p is contained in
+attributed receipts, not added again. A second scenario sets all household
+benefit to zero while retaining charging debits. It is not an uncertainty
+bound. Standing and known Charge Pack rewards remain accounted for in
+the actual bill ledger only, including past rewards after tariff changes.
+The conditional model charges costs on entry and benefits on delivery,
+without a valued opening or closing inventory, validated solar/EV flows,
+instantaneous export feasibility or wear. Results over partial intervals
+can omit costs or benefits; they must not be merged into verified recovery.
+No forecast or verified £4,800 recovery is produced from this data source.
