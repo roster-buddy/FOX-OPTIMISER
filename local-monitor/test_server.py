@@ -13,6 +13,19 @@ import server
 
 
 class Tests(unittest.TestCase):
+    def test_schedule_is_time_only_and_missing_is_not_zero(self):
+        for state in ['23:30-01:00, 01:30-03:50', '03:30-03:38']:
+            result = server.normalize([{'entity_id':server.OHME_SLOTS, 'state':state,
+                                        'attributes':{'private':'never serve'},
+                                        'last_reported':'2026-12-18T11:00:00Z'}])['ev_charge_slots']
+            self.assertEqual(result['value'],state)
+            self.assertEqual(result['quality'],'reported_times_without_dates')
+            self.assertNotIn('private',json.dumps(result))
+        for state in ['unknown','unavailable','','25:00-26:00','12:61-13:00','secret-text',None]:
+            result = server.normalize([{'entity_id':server.OHME_SLOTS,'state':state}])['ev_charge_slots']
+            self.assertIsNone(result['value'])
+            self.assertEqual(result['status'],'unavailable')
+
     def test_persistence_and_recovery(self):
         with tempfile.TemporaryDirectory() as tmp:
             monitor = server.Monitor({}, Path(tmp))

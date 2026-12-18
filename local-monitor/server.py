@@ -5,6 +5,7 @@ import hmac
 import json
 import math
 import os
+import re
 from pathlib import Path
 import sqlite3
 import threading
@@ -45,6 +46,9 @@ SENSORS = {
     'ev_power': 'sensor.ohme_home_pro_power',
     'ev_energy_estimated': 'sensor.ohme_home_pro_ohme_ev_energy_estimated',
 }
+OHME_SLOTS = 'sensor.ohme_home_pro_charge_slots'
+SLOT_TIME = r'(?:[01][0-9]|2[0-3]):[0-5][0-9]'
+SLOT_LIST = re.compile(SLOT_TIME + '-' + SLOT_TIME + r'(?:,\s*' + SLOT_TIME + '-' + SLOT_TIME + r')*')
 
 
 def normalize(states):
@@ -68,6 +72,16 @@ def normalize(states):
             readings[name]['quality'] = 'estimated_from_power'
         if name in ('previous_import_cost', 'previous_export_income'):
             readings[name]['accounting'] = accounting.extract(s.get('attributes', {}))
+    schedule = by_id.get(OHME_SLOTS, {})
+    raw = schedule.get('state')
+    slots = raw.strip() if isinstance(raw, str) and len(raw) <= 1000 else None
+    if not slots or not SLOT_LIST.fullmatch(slots):
+        slots = None
+    readings['ev_charge_slots'] = dict(entity_id=OHME_SLOTS, value=slots, unit=None,
+                                      last_updated=schedule.get('last_updated'),
+                                      last_reported=schedule.get('last_reported'),
+                                      status='available' if slots is not None else 'unavailable',
+                                      quality='reported_times_without_dates')
     return readings
 
 
