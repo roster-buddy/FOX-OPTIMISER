@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Fox Optimiser electricity data refresh
+
+[Timer]
+OnCalendar=*-*-* 10:15:00 Europe/London
+Persistent=true
+Unit=fox-optimiser-sync.service
+
+[Install]
+WantedBy=timers.target
