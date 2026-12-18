@@ -96,7 +96,7 @@ function setup(){
    const output=panel.querySelector('#foxActualPeriod');
    try{const w=windowFor(input.value);const pretty=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     renderReport(w);
-    output.textContent=pretty.format(new Date(w.start))+' → '+pretty.format(new Date(w.end))+' · '+((w.end-w.start)/3600000)+' hours. '+(w.end>Date.now()?'Period not complete.':'No recorded readings connected.');
+    output.textContent=pretty.format(new Date(w.start))+' → '+pretty.format(new Date(w.end))+' · '+((w.end-w.start)/3600000)+' hours. '+(w.end>Date.now()?'Period not complete.':root.FoxLocalAccounting?'Only complete dated accounting periods are eligible.':'No recorded readings connected.');
    }catch(e){
     panel.querySelector('#foxActualRows').replaceChildren();
     const status=panel.querySelector('#foxActualReconciliation');
@@ -169,5 +169,6 @@ function setup(){
  if(document.readyState!=='complete')document.addEventListener('DOMContentLoaded',init);else init();
 }
 })(typeof window!=='undefined'?window:globalThis);
+
 
 
