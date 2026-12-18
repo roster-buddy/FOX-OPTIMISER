@@ -6,6 +6,8 @@
   panel.innerHTML = '<h2>HomeClaw measured readings</h2><p data-status>Connecting…</p><div data-readings></div><p>Monitoring only · Octopus retains battery control. Cloud readings can lag. Battery settings cannot be changed here.</p><h3>Recorded Octopus costs and earnings</h3><p data-history-status>Loading dated meter records…</p><div data-history></div><div data-finance></div><details><summary>Fox and Ohme counter diagnostics</summary><div data-counters></div></details>';
   document.body.prepend(panel);
   var labels = {solar:'Solar power',load:'Site load (EV scope not yet verified)',soc:'Battery charge',charge:'Battery charging',discharge:'Battery discharging',import:'Grid import',export:'Grid export',import_rate:'Current import rate',export_rate:'Current export rate',ev_power:'Ohme EV charging power',ev_energy_estimated:'Ohme estimated EV energy (cumulative since helper setup, not today’s total)'};
+  labels.battery_residual_energy = 'Reported battery residual energy (not validated for loss accounting)';
+  labels.battery_throughput = 'Inverter battery throughput counter';
   labels.ev_charge_slots = 'Ohme reported charge slots (times only; dates not supplied)';
   var ohmeAvailable = false;
   async function refresh() {
@@ -120,6 +122,46 @@
         paragraph(check,'Statement: import '+fmt(bill.importGbp)+' · export '+fmt(bill.exportGbp)+' · standing '+fmt(bill.standingGbp)+' · cost before separate credits '+fmt(bill.importGbp+bill.standingGbp-bill.exportGbp));
         paragraph(check,'Supplier estimate: import '+fmt(bill.estimated.importGbp)+' · export '+fmt(bill.estimated.exportGbp)+' · standing '+fmt(bill.estimated.standingGbp)+' · '+bill.supplierIntervals+'/'+bill.expectedIntervals+' estimated import intervals.');
         paragraph(check,bill.aggregateMatches?'Aggregate amounts match within rounding tolerance; interval costs remain estimates.':'Not fully reconciled. Differences (estimate minus bill): import '+fmt(bill.differences.importGbp)+', export '+fmt(bill.differences.exportGbp)+', standing '+fmt(bill.differences.standingGbp)+'. No estimated prices are promoted to verified costs.');
+      }
+      const cloud=data.foxcloud;
+      if(cloud){
+        const report=selection.value==='all'?cloud.lifetime:cloud.months.find(x=>x.month===selection.value);
+        if(report){
+          const section=document.createElement('details');output.append(section);
+          section.open=host.dataset.cloudOpen==='true';
+          section.addEventListener('toggle',()=>{host.dataset.cloudOpen=String(section.open);});
+          paragraph(section,'Inverter daily energy reports','summary');
+          if(!cloud.latestRetrievedAt)paragraph(section,'No historical FoxCloud reports imported yet.');
+          paragraph(section,'Provider-reported calendar dates; UK midnight assumed for comparison. These are daily aggregates, not half-hourly battery flows. Separate from your supplier ledger.');
+          const reportTiles=document.createElement('div');reportTiles.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';section.append(reportTiles);
+          for(const [key,label] of [['charge','Battery charged'],['discharge','Battery discharged'],['load','Inverter site load'],['pv','PV report channel'],['generation','Inverter generation']]){
+            const item=report.energy[key],tile=document.createElement('div');
+            tile.style.cssText='background:#1a334a;padding:12px;border-radius:9px';reportTiles.append(tile);
+            paragraph(tile,label,'small');paragraph(tile,kwh(item.kwh),'strong');paragraph(tile,item.days+'/'+report.days+' reported days','small');
+          }
+          paragraph(section,'Charge minus discharge: '+kwh(report.chargeMinusDischargeKwh)+' across '+report.pairedChargeDischargeDays+' paired days. This includes changes in stored energy and is not a battery loss measurement.');
+          if(report.energy.pv.kwh===0)paragraph(section,'The PV report channel is zero. It may be unsupported; this does not prove zero solar production.');
+          for(const dir of ['import','export']){
+            const cmp=report.comparison[dir];
+            paragraph(section,'Matched calendar days · '+dir+': FoxCloud '+kwh(cmp.inverterKwh)+'; Octopus '+kwh(cmp.meterKwh)+'; difference '+kwh(cmp.differenceKwh)+' ('+cmp.days+' days). Differences may reflect meter scope, time zone or device reporting.');
+          }
+          const dates=document.createElement('details');section.append(dates);paragraph(dates,'Daily inverter readings','summary');
+          const wrap=document.createElement('div');wrap.style.overflowX='auto';dates.append(wrap);
+          const table=document.createElement('table');table.style.cssText='width:100%;min-width:650px;border-collapse:collapse';wrap.append(table);
+          const header=table.createTHead().insertRow();
+          for(const label of ['Date','Charged','Discharged','Load','PV report','Inverter import / meter','Inverter export / meter']){
+            const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);
+          }
+          const body=table.createTBody();
+          for(const d of cloud.days.filter(x=>selection.value==='all'||x.day.startsWith(selection.value)).slice().reverse()){
+            const tr=body.insertRow();
+            for(const value of [d.day,kwh(d.energy.charge),kwh(d.energy.discharge),kwh(d.energy.load),kwh(d.energy.pv),
+              kwh(d.energy.import)+' / '+kwh(d.meter.import),kwh(d.energy.export)+' / '+kwh(d.meter.export)]){
+              const td=tr.insertCell();td.textContent=value;td.style.cssText='border-top:1px solid #37506a;padding:8px 6px'; 
+            }
+          }
+          paragraph(section,'Neither export origin, physical EV exclusion nor storage conversion losses can be determined from daily totals alone. No battery financial benefit is inferred here.');
+        }
       }
       paragraph(output,'£4,800 battery recovery: '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Documented Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
       const table=document.createElement('table');table.style.cssText='width:100%;min-width:730px;border-collapse:collapse';

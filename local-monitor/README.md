@@ -267,3 +267,38 @@ sudo journalctl -u fox-optimiser-sync.service -n 30 --no-pager
 sudo systemctl disable --now fox-optimiser-sync.timer
 ```
 The installer is repeatable when the wrapper or service configuration changes.
+
+
+### Historical FoxCloud daily inverter reports
+
+The same daily sync wrapper also attempts to retrieve monthly reports for
+the configured FoxESS Cloud integration. A full refresh recovers report
+dates since installation; the scheduled refresh revisits the recent 14 days.
+Existing Home Assistant config entry credentials stream privately between the
+local containers and are accepted only for a single unambiguous configured
+FoxESS device on the fixed UK/global HTTPS origin. The only FoxCloud request
+is the read-only report query `/op/v0/device/report/query` (POST is the API's
+query transport, not a settings change). No credentials, serial numbers or
+response bodies are sent to the dashboard/logs. The query structure and
+authentication convention are documented by the integration's public
+[report client](https://github.com/macxq/foxess-ha/blob/main/custom_components/foxess/api.py).
+
+The importer validates the variable, kWh unit, month shape and finite
+nonnegative data. Null values remain missing and the unfinished current day
+is excluded; explicit zeros are provider-reported zeros, not proof of sensor
+availability. The rows are stored separately by report date and metric;
+repeated retrieval safely updates the same keys and missing values do not
+delete past records. An independent FoxCloud failure does not fail an
+otherwise successful Octopus refresh. The dashboard displays the FoxCloud
+charge, discharge, load, PV report and inverter totals with coverage by
+month and since installation. Date comparisons assume the plant reports
+UK calendar dates and use complete Octopus civil days, including DST.
+Meter discrepancies are displayed, not forced to reconcile.
+
+The FoxESS integration can calculate a solar figure from the other energy
+flows; this is not an independently measured PV total. The raw PV report may
+also be unsupported on a device, so a reported zero is not proof of zero
+solar. Charge minus discharge includes change in stored energy; it is NOT
+a verified conversion loss. Battery origin of exports, physical EV
+allocation, tariff-aligned storage cost and verified savings still require
+additional evidence. No daily report is promoted to those quantities.

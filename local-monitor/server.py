@@ -13,6 +13,7 @@ import time
 import accounting
 import financial_adapter
 import energy_estimates
+import foxcloud_report
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -26,6 +27,8 @@ SENSORS = {
     'solar': 'sensor.foxess_solar_power',
     'load': 'sensor.foxess_load_power',
     'soc': 'sensor.foxess_bat_soc',
+    'battery_residual_energy': 'sensor.foxess_residual_energy',
+    'battery_throughput': 'sensor.foxess_energy_throughput',
     'charge': 'sensor.foxess_bat_charge_power',
     'discharge': 'sensor.foxess_bat_discharge_power',
     'import': 'sensor.foxess_grid_consumption_power',
@@ -134,6 +137,7 @@ class Monitor:
                     self.diagnostics=energy_estimates.overview(db,now-7*86400)
                     self.diagnostics_time=now
         history['finance']=financial_adapter.report(history,now)
+        history['foxcloud']=foxcloud_report.report(history,now)
         history['counterDiagnostics']=self.diagnostics
         return history
 
