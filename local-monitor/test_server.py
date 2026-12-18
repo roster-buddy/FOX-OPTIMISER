@@ -98,6 +98,9 @@ class Tests(unittest.TestCase):
                     history = json.loads(response.read())
                     self.assertEqual(history['providerDays'], [])
                     self.assertEqual(history['streams']['gridImport'], [])
+                    self.assertIsNone(history['batteryDemo']['lifetime']['netGbp'])
+                    self.assertIsNone(history['batteryDemo']['verifiedSavingsGbp'])
+                    self.assertNotIn('foxcloudSampleDays',history)
                 with urlopen(Request(origin+'/api/live', headers=headers)) as response:
                     body = response.read()
                     self.assertFalse(json.loads(body)['connected'])
@@ -120,3 +123,4 @@ class Tests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
