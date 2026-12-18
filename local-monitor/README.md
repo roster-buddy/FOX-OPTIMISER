@@ -86,4 +86,39 @@ python3 -m unittest discover -s local-monitor -p 'test_*.py'
 node --check monitor-ui.js
 ```
 
-## Dated accounting\n\n`/api/accounting` requires the same local login. Whitelisted Octopus cost sensor\nattributes supply start/end, measured kWh and applicable GBP/kWh rates. Invalid,\ngapped, duplicated or inconsistent batches are rejected. Intervals are stored once\nby direction and start time; corrected provider records replace the same interval.\nThe provider standing charge is separated from energy costs, never added twice.\nNo Charge Pack credits are inferred. Provider reporting periods are displayed\nwith their actual timestamps; the calendar retains Europe/London 23:30 boundaries\nand needs adjacent source days. Historical HA recorder backfill is not implemented.\nA late or missing provider batch therefore leaves gaps visible. Missing EV, battery\nsource costs, opening inventory and losses keep savings and payback unavailable.\n\nUpdate an existing installation with `git -C "$HOME/fox-optimiser" pull --ff-only`,\nthen `sudo docker restart fox-optimiser-monitor`. Configuration and stored readings\nremain outside the code directory. New tables are created without deleting snapshots.\n
+## Dated accounting
+
+`/api/accounting` requires the same local login. Whitelisted Octopus cost sensor
+attributes supply start/end, measured kWh and applicable GBP/kWh rates. Invalid,
+gapped, duplicated or inconsistent batches are rejected. Intervals are stored once
+by direction and start time; corrected provider records replace the same interval.
+The provider standing charge is separated from energy costs, never added twice.
+No Charge Pack credits are inferred. Provider reporting periods are displayed
+with their actual timestamps; the calendar retains Europe/London 23:30 boundaries
+and needs adjacent source days. Historical HA recorder backfill is not implemented.
+A late or missing provider batch therefore leaves gaps visible. Missing EV, battery
+source costs, opening inventory and losses keep savings and payback unavailable.
+
+Update an existing installation with `git -C "$HOME/fox-optimiser" pull --ff-only`,
+then `sudo docker restart fox-optimiser-monitor`. Configuration and stored readings
+remain outside the code directory. New tables are created without deleting snapshots.
+
+
+### Octopus meter backfill from battery installation
+
+`local-monitor/backfill.py` downloads both configured electricity meters from
+5 October 2026 midnight Europe/London (4 October 23:00 UTC). Credentials must be
+provided as a JSON object with `api_key` and `account_id` on stdin, privately
+piped from the existing HA configuration. They are not persisted or logged.
+Only authenticated GET requests to the Octopus API origin are allowed; redirects
+are rejected. The command validates all downloaded batches before committing,
+deduplicates intervals and leaves prior validated provider costs intact.
+
+Raw import readings do not prove the applicable billed Intelligent discount.
+They remain measured kWh with no confirmed rate unless matched to existing
+dated cost-sensor records. Export rates are fetched from account agreement dates
+and product history, including VAT and negative prices. Ambiguous export rates
+and conflicting meter corrections block pricing rather than guessing. The
+backfill display reports counts, dates and pricing coverage, not battery savings.
+Current-day missing or late meter data is not filled in. Rerunning the same command
+updates interval keys rather than duplicating them. No gas readings are collected.
