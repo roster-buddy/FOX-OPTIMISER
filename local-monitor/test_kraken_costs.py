@@ -1,0 +1,167 @@
+from datetime import date, timedelta
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+import accounting
+import financial_adapter as finance
+import kraken_costs as kraken
+import kraken_rewards
+import statements
+import credits
+
+
+def node(start,home='0.100',ev='0',home_cost='0.333',ev_cost='0'):
+    def stat(label,kind,value,pence):
+        return dict(label=label,type=kind,value=value,
+                    costInclTax=dict(costCurrency='GBP',estimatedAmount=pence))
+    end=start+1800
+    total=str(float(home)+float(ev))
+    return dict(startAt=kraken.iso(start),endAt=kraken.iso(end),value=total,unit='kwh',
+                metaData=dict(statistics=[
+                 stat('Home Standard Rate','CONSUMPTION_COST','0','0'),
+                 stat('Home Low Rate','CONSUMPTION_COST',home,home_cost),
+                 stat('EV Low Rate','CONSUMPTION_COST',ev,ev_cost),
+                 stat('EV Standard Rate','CONSUMPTION_COST','0','0'),
+                 stat('Standing charge','STANDING_CHARGE_COST',None,'1.0255')]))
+
+
+class KrakenTests(unittest.TestCase):
+    def test_exact_provider_example_minor_units_and_categories(self):
+        row=kraken.parse_node(node(finance.civil_start(date(2026,11,1))))
+        self.assertAlmostEqual(row[2],.1)
+        self.assertAlmostEqual(row[4],.00333) # 0.333p, not £0.333
+        self.assertAlmostEqual(row[-1],.010255)
+        for change in [
+            lambda n:n['metaData']['statistics'][0].update(value='1'),
+            lambda n:n['metaData']['statistics'][1].update(label='uncategorised'),
+            lambda n:n['metaData']['statistics'][1]['costInclTax'].update(costCurrency='USD'),
+            lambda n:n['metaData']['statistics'][1].pop('costInclTax'),
+            lambda n:n['metaData']['statistics'].append(n['metaData']['statistics'][1]),
+            lambda n:n.update(value='NaN'),
+            lambda n:n.update(endAt=kraken.iso(row[0]+1801)),
+        ]:
+            n=node(row[0]);change(n)
+            with self.assertRaises(ValueError):kraken.parse_node(n)
+
+    def test_pagination_and_out_of_range(self):
+        s=finance.civil_start(date(2026,11,1))
+        def response(nodes,next_cursor=None):
+            return dict(account=dict(properties=[dict(measurements=dict(
+                edges=[dict(node=n) for n in nodes],
+                pageInfo=dict(hasNextPage=bool(next_cursor),endCursor=next_cursor)))]))
+        with patch.object(kraken,'request',side_effect=[response([node(s)],'page2'),response([node(s+1800),node(s+3600)])]) as p:
+            self.assertEqual(len(kraken.fetch_range('dummy','dummy','dummy',s,s+3600)),2)
+            self.assertEqual(p.call_args_list[1].args[1]['cursor'],'page2')
+        with patch.object(kraken,'request',side_effect=[response([node(s)],'page2'),response([node(s,home='0.2')])]):
+            with self.assertRaises(ValueError):kraken.fetch_range('dummy','dummy','dummy',s,s+3600)
+
+    def test_import_preserves_verified_price_and_detects_corrections(self):
+        with tempfile.TemporaryDirectory() as t:
+            path=Path(t)/'db'
+            s=finance.civil_start(date(2026,11,1))
+            with sqlite3.connect(path) as db:
+                accounting.initialize(db)
+                db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('import',s,s+1800,.1))
+                db.execute('INSERT INTO meter_intervals VALUES (?,?,?,?,?)',('import',s,s+1800,.1,.0333))
+                db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('import',s+1800,s+3600,.2))
+            rows={s:kraken.parse_node(node(s)),s+1800:kraken.parse_node(node(s+1800))}
+            with patch.object(kraken,'request',return_value={'obtainKrakenToken':{'token':'test'}}),patch.object(kraken,'fetch_range',return_value=rows):
+                self.assertEqual(kraken.run({'api_key':'private','account_id':'private'},path),1)
+                self.assertEqual(kraken.run({'api_key':'private','account_id':'private'},path),1)
+            with sqlite3.connect(path) as db:
+                data=accounting.read(db)
+                self.assertEqual(len(data['supplierEstimates']),1)
+                self.assertFalse(data['supplierEstimates'][0]['confirmed'])
+                self.assertAlmostEqual(data['tariffs']['import'][0]['pence'],3.33)
+                db.execute("UPDATE raw_meter_intervals SET energy=.101 WHERE direction='import' AND start=?",(s,))
+                self.assertEqual(accounting.read(db)['supplierEstimates'],[])
+
+    def test_finance_estimated_categories_rewards_and_billed_comparison(self):
+        day=date(2026,11,1)
+        start=finance.boundary(day-timedelta(days=1))
+        end=finance.civil_start(day+timedelta(days=1))
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            for s in range(start,end,1800):
+                db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('import',s,s+1800,.15))
+                db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('export',s,s+1800,.1))
+                db.execute('INSERT INTO kraken_import_estimates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                           (*kraken.parse_node(node(s,home='.1',ev='.05',home_cost='.333',ev_cost='.1665')),0))
+            db.execute('INSERT INTO historical_export_rates VALUES (?,?,?)',(start,end,.12))
+            credits.save(db,[dict(id='fixture',day=day.isoformat(),kind='charge-pack',gbp=.81)])
+            bill=dict(id='test-bill',startDay=day.isoformat(),endDay=(day+timedelta(days=1)).isoformat(),
+                      importKwh=7.2,importGbp=.24,exportKwh=4.8,exportGbp=.58,standingGbp=.49)
+            statements.save(db,[bill]);statements.save(db,[bill])
+            r=finance.report(accounting.read(db),end)
+            d=r['days'][-1]
+            self.assertEqual(d['day'],day.isoformat())
+            self.assertIsNone(d['pnlGbp']) # estimate does not populate verified ledger
+            self.assertAlmostEqual(d['supplierEstimate']['homeKwh'],4.8)
+            self.assertAlmostEqual(d['supplierEstimate']['evKwh'],2.4)
+            self.assertAlmostEqual(d['supplierEstimate']['gbp'],.23976)
+            self.assertAlmostEqual(d['netEnergyWithKnownCreditsGbp'],.576-.23976+.81)
+            self.assertAlmostEqual(d['netWithStandingAndCreditsGbp'],.576-.23976+.81-.49224)
+            self.assertTrue(r['statements'][0]['aggregateMatches'])
+            self.assertIsNone(r['battery']['verifiedSavingsGbp'])
+            self.assertAlmostEqual(r['lifetime']['creditsIncludedInNetWithStandingGbp'],.81)
+            # A correction or missing export removes matched net, not the credit.
+            db.execute("DELETE FROM raw_meter_intervals WHERE direction='export' AND start=?",(start,))
+            r=finance.report(accounting.read(db),end)
+            self.assertIsNone(r['days'][-1]['netWithStandingAndCreditsGbp'])
+            self.assertAlmostEqual(r['lifetime']['chargePackCreditGbp'],.81)
+            self.assertEqual(r['lifetime']['creditsIncludedInNetWithStandingGbp'],0)
+
+
+    def test_finalised_rewards_are_not_double_counted_or_projected(self):
+        def tx(ident,day,amount,**extra):
+            return dict(__typename='Credit',id=ident,postedDate=day,title='Charge Pack reward',
+                        amount=amount,isIssued=True,isReversed=False,isHeld=False,**extra)
+        d='2026-11-01'
+        entries=[tx('a',d,81),tx('b',d,81),tx('c','2026-11-02',-42)]
+        reversed_tx=tx('d','2026-11-03',52)
+        reversed_tx['isReversed']=True
+        other=tx('e','2026-11-04',100)
+        other['title']='Weekend Happy Hour'
+        response=dict(account=dict(transactions=dict(edges=[dict(node=x) for x in
+                      [*entries,reversed_tx,other]],pageInfo=dict(hasNextPage=False,endCursor=None))))
+        with patch.object(kraken,'request',return_value=response):
+            rows=kraken_rewards.read_transactions(kraken.request,'token','account','2026-10-05')
+        self.assertEqual(len(rows),4)
+        with sqlite3.connect(':memory:') as db:
+            credits.save(db,[dict(id='manual-a',day=d,kind='charge-pack',gbp=.81),
+                             dict(id='manual-b',day='2026-11-02',kind='charge-pack',gbp=.42)])
+            kraken_rewards.save(db,rows);kraken_rewards.save(db,rows)
+            result=accounting.read(db)
+            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),2.04)
+            self.assertEqual(result['creditConflicts'],[])
+            # Conflicting API evidence does not get added to the statement sum.
+            kraken_rewards.save(db,[('c','2026-11-02',44,1)])
+            result=accounting.read(db)
+            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),2.04)
+            self.assertEqual(result['creditConflicts'][0]['day'],'2026-11-02')
+            r=finance.report(result,finance.civil_start(date(2026,12,1)))
+            self.assertAlmostEqual(r['lifetime']['chargePackCreditGbp'],2.04)
+            self.assertIsNone(r['days'][-1]['chargePackCreditGbp'])
+
+    def test_auth_no_redirect_and_requests_only_to_fixed_origin(self):
+        from io import BytesIO
+        captured=[]
+        class Opener:
+            def open(self,req,timeout):
+                captured.append((req.full_url,req.get_method(),json.loads(req.data),req.get_header('Authorization')))
+                return BytesIO(b'{"data":{"example":true}}')
+        with patch.object(kraken,'build_opener',return_value=Opener()):
+            kraken.request(kraken.AUTH,{'key':'demo'})
+            kraken.request(kraken.QUERY,{},'token')
+        self.assertEqual([x[0] for x in captured],[kraken.URL]*2)
+        self.assertEqual([x[1] for x in captured],['POST','POST'])
+        self.assertEqual(captured[1][3],'Bearer token')
+        self.assertTrue(captured[1][2]['query'].lstrip().startswith('query'))
+        self.assertIsNone(kraken.NoRedirect().redirect_request())
+
+
+if __name__=='__main__':
+    unittest.main()

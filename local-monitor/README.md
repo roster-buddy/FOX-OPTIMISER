@@ -170,3 +170,59 @@ income. Only import actual dated bill lines, as private JSON stdin to
 conflicting reuse of an ID rejects the import. Signed corrections use unique
 identifiers. Missing credit dates are unknown until the bill evidence is supplied.
 The public preview never sees any local records.
+
+### Octopus supplier-estimated pricing and statement reconciliation
+
+The optional Kraken importer retrieves the supplier's half-hour consumption
+statistics, including Home Low/Standard and EV Low/Standard categories. It
+requires tax-inclusive GBP estimates (the API amount is in fractional pence)
+and a complete matching energy split. Every interval is matched to the existing
+raw Octopus import meter. Corrections invalidate mismatched estimates rather
+than silently repricing. Estimates are retained in a **separate table**;
+actual Home Assistant/provider rate records remain unchanged. Supplier billing
+categories do not prove the physical homes/EV/battery circuits or storage origin.
+
+To refresh actual meter readings then fetch supplier estimates from installation:
+```bash
+bash "$HOME/fox-optimiser/local-monitor/sync_octopus.sh"
+```
+For subsequent incremental pricing refreshes, append `--recent` (14 days;
+meter readings are still refreshed from installation). The helper streams
+existing credentials from the local HA container directly into the authenticated
+read-only API clients; it never puts them into command-line arguments, browser
+state, files, or console output. The GraphQL authentication mutation only obtains
+a token; measurement retrieval uses a fixed read query. No energy device
+settings or service calls are made. There is no automatic scheduling installed.
+
+The dashboard includes separate supplier-estimated import and Home/EV costs,
+estimated standing charges, matched-day net energy result including documented
+Charge Pack rewards, and net result after standing where complete. Positive net
+means export/reward receipts exceed costs. Rewards are on their original posted
+calendar dates; they are included exactly once and never projected into a future
+Agile tariff. Rewards on unmatched dates remain in the separate credit total.
+The two net metrics can have different coverage. These are subtotals of matched
+days, not final bills, and are separate from the battery-origin payback model.
+
+For statement reconciliation, pipe a private JSON array to
+`python /app/local-monitor/statements.py` in the monitor container. Each line
+has `id`, `startDay`, `endDay` (exclusive local calendar midnight),
+`importKwh`, `importGbp`, `exportKwh`, `exportGbp`, `standingGbp`.
+Identical imports are idempotent; conflicting IDs are rejected. Statement totals
+are not spread across missing half-hours. Aggregate comparison tolerances are
+0.11 kWh and £0.05 to accommodate bill rounding; even a match does not convert
+estimated intervals into final bill amounts. Statement data remains private.
+
+Source: Kraken measurement statistics documentation defines estimatedAmount
+as minor currency units and explicitly distinguishes estimates from accounting
+records. The Octopus web consumption CSV for the same sample confirmed this
+unit convention. No physical allocation or loss is inferred.
+
+The importer also attempts a private read of finalised account transactions for
+the exact title “Charge Pack reward”. Only issued, unheld, non-reversed credit
+transactions are eligible. Existing manually documented credit lines are
+matched by posted date and amount (including duplicate-count multiplicity);
+a conflicting date retains its statement amount and displays a reconciliation
+warning. Other credits, payments and provisional transactions are ignored.
+If this optional account query is not available, existing statement credits
+continue to work without change. Provider transaction IDs are not sent to the
+dashboard. No future reward is generated or assumed.

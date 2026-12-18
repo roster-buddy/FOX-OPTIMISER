@@ -1,0 +1,220 @@
+"""Octopus GraphQL supplier cost estimates, separate from verified ledger.
+
+Credentials arrive over private stdin, never persisted or logged. The only
+mutation is authentication; all subsequent requests are read-only queries.
+The API's monetary amounts are fractional pence, NOT pounds. Import energy
+must match the stored utility meter. Labels are supplier billing categories,
+not physical device measurements or battery source costs.
+"""
+from datetime import datetime, timezone, timedelta
+from decimal import Decimal, InvalidOperation
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError, URLError
+import accounting
+
+URL='https://api.octopus.energy/v1/graphql/'
+FIELDS=('homeLow','homeStandard','evLow','evStandard')
+LABELS={'Home Low Rate':'homeLow','Home Standard Rate':'homeStandard',
+        'EV Low Rate':'evLow','EV Standard Rate':'evStandard'}
+AUTH='mutation($key:String!){obtainKrakenToken(input:{APIKey:$key}){token}}'
+QUERY='''query($account:String!,$filters:[UtilityFiltersInput!],$from:DateTime,$to:DateTime,$cursor:String){
+ account(accountNumber:$account){properties{
+ measurements(first:250,utilityFilters:$filters,startAt:$from,endAt:$to,timezone:"Europe/London",after:$cursor){
+ edges{node{value unit ... on IntervalMeasurementType{startAt endAt}
+ metaData{statistics{label type value costInclTax{costCurrency estimatedAmount}}}}}
+ pageInfo{hasNextPage endCursor}
+ }}}}
+'''
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args):
+        return None
+
+
+def request(query,variables,token=None):
+    headers={'Content-Type':'application/json'}
+    if token:
+        headers['Authorization']='Bearer '+token
+    req=Request(URL,data=json.dumps(dict(query=query,variables=variables)).encode(),
+                headers=headers,method='POST')
+    for attempt in range(3):
+        try:
+            with build_opener(NoRedirect).open(req,timeout=45) as response:
+                raw=response.read(8_000_001)
+            break
+        except (HTTPError,URLError,TimeoutError) as exc:
+            if attempt==2 or (isinstance(exc,HTTPError) and exc.code not in (429,500,502,503,504)):
+                raise
+            time.sleep(2**(attempt+1))
+    if len(raw)>8_000_000:
+        raise ValueError('Response too large')
+    result=json.loads(raw)
+    if not isinstance(result,dict) or result.get('errors') or not isinstance(result.get('data'),dict):
+        raise ValueError('Supplier API rejected the request')
+    return result['data']
+
+
+def decimal(value):
+    if isinstance(value,bool) or not isinstance(value,(int,float,str)):
+        raise ValueError('Invalid decimal')
+    try:
+        d=Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError('Invalid decimal')
+    if not d.is_finite() or abs(d)>Decimal('10000000'):
+        raise ValueError('Invalid decimal range')
+    return d
+
+
+def cost(stat):
+    money=stat.get('costInclTax')
+    if not isinstance(money,dict) or money.get('costCurrency')!='GBP':
+        raise ValueError('Tax-inclusive GBP estimate required')
+    return decimal(money.get('estimatedAmount'))/100
+
+
+def parse_node(node):
+    """Reject ambiguous labels, duplicate categories and incomplete splits."""
+    start=accounting.timestamp(node['startAt'])
+    end=accounting.timestamp(node['endAt'])
+    energy=decimal(node['value'])
+    if node.get('unit','').lower()!='kwh' or start%1800 or end-start!=1800 or energy<0:
+        raise ValueError('Not a half-hour electricity measurement')
+    categories={}
+    standing=None
+    for stat in node['metaData']['statistics']:
+        kind=stat.get('type')
+        if kind=='CONSUMPTION_COST':
+            label=LABELS.get(stat.get('label'))
+            if not label or label in categories:
+                raise ValueError('Unrecognised or duplicate pricing category')
+            kwh=decimal(stat['value'])
+            gbp=cost(stat)
+            if kwh<0 or (kwh==0 and gbp!=0):
+                raise ValueError('Invalid category energy/cost')
+            categories[label]=(kwh,gbp)
+        elif kind=='STANDING_CHARGE_COST':
+            if standing is not None:
+                raise ValueError('Duplicate standing charge')
+            standing=cost(stat)
+            if standing<0:
+                raise ValueError('Invalid standing charge')
+    if set(categories)!=set(FIELDS) or abs(sum(v[0] for v in categories.values())-energy)>Decimal('0.000001'):
+        raise ValueError('Category energies do not equal total electricity')
+    return (start,end,float(energy),*(float(v) for key in FIELDS for v in categories[key]),
+            float(standing) if standing is not None else None)
+
+
+def iso(timestamp):
+    return datetime.fromtimestamp(timestamp,timezone.utc).isoformat()
+
+
+def fetch_range(token,account,mpan,start,end):
+    cursor=None
+    seen=set()
+    rows={}
+    while True:
+        variables=dict(account=account,filters=[dict(electricityFilters=dict(
+            marketSupplyPointId=mpan,readingFrequencyType='THIRTY_MIN_INTERVAL',
+            readingDirection='CONSUMPTION'))],**{'from':iso(start),'to':iso(end)},cursor=cursor)
+        data=request(QUERY,variables,token)
+        props=data['account']['properties']
+        if not isinstance(props,list):
+            raise ValueError('Invalid property list')
+        # Only one property may return readings for the specified import MPAN.
+        connections=[p['measurements'] for p in props if p.get('measurements') and
+                     (p['measurements'].get('edges') or p['measurements'].get('pageInfo',{}).get('hasNextPage'))]
+        if not connections:
+            break
+        if len(connections)!=1:
+            raise ValueError('Ambiguous meter measurements')
+        conn=connections[0]
+        for edge in conn['edges']:
+            try:
+                row=parse_node(edge['node'])
+            except (TypeError,KeyError,ValueError,AttributeError,OverflowError):
+                # Unsupported/missing interval is a gap rather than a guessed rate.
+                continue
+            s,e=row[:2]
+            if s<start or e>end:
+                continue
+            if s in rows and rows[s]!=row:
+                raise ValueError('Conflicting duplicate measurement')
+            rows[s]=row
+        page=conn['pageInfo']
+        if not page['hasNextPage']:
+            break
+        cursor=page['endCursor']
+        if not cursor or cursor in seen or len(seen)>=20:
+            raise ValueError('Invalid pagination')
+        seen.add(cursor)
+    return rows
+
+
+def run(credentials,path,recent=False):
+    import backfill
+    with sqlite3.connect(path) as db:
+        accounting.initialize(db)
+        limits=db.execute("SELECT MIN(start),MAX(end) FROM raw_meter_intervals WHERE direction='import'").fetchone()
+        if limits[0] is None:
+            raise ValueError('Backfill meter energy before costs')
+    start,end=limits
+    if recent:
+        start=max(start,end-14*86400)
+    token=request(AUTH,dict(key=credentials['api_key']))['obtainKrakenToken']['token']
+    if not isinstance(token,str) or not token:
+        raise ValueError('No authentication token')
+    pending={}
+    cursor=start
+    while cursor<end:
+        until=min(end,cursor+7*86400)
+        rows=fetch_range(token,credentials['account_id'],backfill.METERS['import'],cursor,until)
+        pending.update(rows)
+        print('Supplier estimates: '+iso(cursor)[:10]+' to '+iso(until)[:10]+' · '+str(len(rows))+' valid intervals',flush=True)
+        cursor=until
+    matched=0
+    with sqlite3.connect(path,timeout=30) as db:
+        accounting.initialize(db)
+        for row in pending.values():
+            s,e,energy=row[:3]
+            reference=db.execute("SELECT end,energy FROM raw_meter_intervals WHERE direction='import' AND start=?",(s,)).fetchone()
+            if reference is None or reference[0]!=e or abs(reference[1]-energy)>1e-6:
+                continue
+            db.execute('INSERT OR REPLACE INTO kraken_import_estimates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',(*row,time.time()))
+            matched+=1
+    print(str(matched)+' supplier-estimated intervals matched meter energy; existing verified prices unchanged.')
+    if not matched:
+        raise ValueError('No tax-inclusive supplier estimates matched the meter')
+    # Reward recovery is opportunistic, independent of the cost estimates. If
+    # this API is unavailable, leave imported statement lines untouched.
+    try:
+        import kraken_rewards
+        rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-05')
+        with sqlite3.connect(path,timeout=30) as db:
+            kraken_rewards.save(db,rewards)
+        print(str(len(rewards))+' explicitly titled reward transactions checked; statement duplicates are reconciled by date and amount.')
+    except Exception:
+        print('Automatic reward lookup unavailable; documented statement credits retained.',file=sys.stderr)
+    return matched
+
+
+def main():
+    os.umask(0o077)
+    try:
+        credentials=json.loads(sys.stdin.read(16384))
+        run(credentials,Path(os.environ.get('FOX_MONITOR_DATA','/data'))/'readings.sqlite3',
+            recent='--recent' in sys.argv)
+    except Exception:
+        print('Supplier estimate retrieval failed. Previously stored data retained; no credentials printed.',file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__=='__main__':
+    main()

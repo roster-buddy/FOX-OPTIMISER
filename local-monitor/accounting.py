@@ -54,6 +54,9 @@ def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS meter_batches (direction TEXT, start REAL, end REAL, standing REAL, PRIMARY KEY(direction,start))')
     db.execute('CREATE TABLE IF NOT EXISTS raw_meter_intervals (direction TEXT, start REAL, end REAL, energy REAL, PRIMARY KEY(direction,start))')
     db.execute('CREATE TABLE IF NOT EXISTS bill_credits (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS kraken_import_estimates (start REAL PRIMARY KEY,end REAL,energy REAL,home_low_kwh REAL,home_low_gbp REAL,home_standard_kwh REAL,home_standard_gbp REAL,ev_low_kwh REAL,ev_low_gbp REAL,ev_standard_kwh REAL,ev_standard_gbp REAL,standing_gbp REAL,retrieved_at REAL)')
+    db.execute('CREATE TABLE IF NOT EXISTS kraken_reward_credits (id TEXT PRIMARY KEY,day TEXT NOT NULL,pence INTEGER NOT NULL,active INTEGER NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS bill_periods (id TEXT PRIMARY KEY,start_day TEXT NOT NULL,end_day TEXT NOT NULL,import_kwh REAL NOT NULL,import_gbp REAL NOT NULL,export_kwh REAL NOT NULL,export_gbp REAL NOT NULL,standing_gbp REAL NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS historical_export_rates (start REAL, end REAL, rate REAL, PRIMARY KEY(start,end))')
 
 
@@ -121,7 +124,24 @@ def read(db):
         summaries.append(dict(start=start*1000,end=end*1000,importKwh=energy_in,exportKwh=energy_out,
                               importCost=cost_in,exportIncome=cost_out,standingCharge=standing,
                               pnl=cost_out-cost_in,netCostIncludingStanding=cost_in+standing-cost_out))
-    credits = [dict(day=day,kind=kind,gbp=amount) for day,kind,amount in db.execute(
-        'SELECT day,kind,amount FROM bill_credits ORDER BY day,id')]
+    from kraken_rewards import merge
+    credits,credit_conflicts=merge(
+        db.execute('SELECT day,kind,amount FROM bill_credits ORDER BY day,id'),
+        db.execute('SELECT day,pence FROM kraken_reward_credits WHERE active=1 ORDER BY day,id'))
+    estimates=[]
+    for s,e,v,hl,hlc,hs,hsc,el,elc,es,esc,standing,retrieved in db.execute(
+        'SELECT * FROM kraken_import_estimates ORDER BY start'):
+        meter=merged_by_direction['import'].get(s)
+        # Recheck the measurement on every report; meter corrections can invalidate old estimates.
+        if not meter or meter[0]!=e or abs(meter[1]-v)>1e-6:
+            continue
+        estimates.append(dict(start=s*1000,end=e*1000,kwh=v,homeLowKwh=hl,homeLowGbp=hlc,
+                              homeStandardKwh=hs,homeStandardGbp=hsc,evLowKwh=el,evLowGbp=elc,
+                              evStandardKwh=es,evStandardGbp=esc,standingGbp=standing,
+                              gbp=hlc+hsc+elc+esc,provenance='kraken_supplier_estimate',confirmed=False,
+                              retrievedAt=retrieved))
+    statements=[dict(startDay=a,endDay=b,importKwh=ik,importGbp=ic,exportKwh=ek,exportGbp=ec,standingGbp=sc)
+                for a,b,ik,ic,ek,ec,sc in db.execute('SELECT start_day,end_day,import_kwh,import_gbp,export_kwh,export_gbp,standing_gbp FROM bill_periods ORDER BY start_day')]
     return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill,
-                standingCharges=standing_charges,billCredits=credits)
+                standingCharges=standing_charges,billCredits=credits,supplierEstimates=estimates,
+                billPeriods=statements,creditConflicts=credit_conflicts)

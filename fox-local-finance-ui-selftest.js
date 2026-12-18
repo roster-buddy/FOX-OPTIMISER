@@ -17,17 +17,27 @@ panel.querySelector=key=>slots[key]??(slots[key]=node());
 const day={day:'2026-12-16',expected:48,
  import:{intervals:48,pricedIntervals:48,kwh:4.8,gbp:1.104},
  export:{intervals:48,pricedIntervals:48,kwh:4.8,gbp:1.4304},
- pnlGbp:.3264,exportVs12pGbp:.8544,standingGbp:null,chargePackCreditGbp:null};
+ pnlGbp:.3264,exportVs12pGbp:.8544,standingGbp:.49,chargePackCreditGbp:.81,
+ supplierEstimate:{gbp:.24,intervals:48,homeGbp:.16,evGbp:.08},
+ standingUsedGbp:.49,netEnergyWithKnownCreditsGbp:2.0004,
+ netWithStandingAndCreditsGbp:1.5104,netCostContainsEstimate:true};
 const lifetime={days:73,pnlGbpDays:1,pnlGbp:.3264,exportVs12pGbpDays:1,exportVs12pGbp:.8544,
  import:{gbp:1.104,kwh:4.8,measuredDays:1,pricedDays:1},
  export:{gbp:1.4304,kwh:4.8,measuredDays:1,pricedDays:1},
- standingGbp:null,standingGbpDays:0,chargePackCreditGbp:null,chargePackCreditGbpDays:0};
+ standingGbp:.49,standingGbpDays:1,chargePackCreditGbp:.81,chargePackCreditGbpDays:1,
+ supplierEstimate:{gbp:.24,days:1,homeGbp:.16,evGbp:.08,homeKwh:3.2,evKwh:1.6},
+ netEnergyWithKnownCreditsGbp:2.0004,netEnergyWithKnownCreditsGbpDays:1,
+ netWithStandingAndCreditsGbp:1.5104,netWithStandingAndCreditsGbpDays:1,
+ creditsIncludedInNetWithStandingGbp:.81};
 const empty={days:30,pnlGbpDays:0,pnlGbp:null,exportVs12pGbpDays:0,exportVs12pGbp:null,
  import:{gbp:null,kwh:null,measuredDays:0,pricedDays:0},export:{gbp:null,kwh:null,measuredDays:0,pricedDays:0},
  standingGbp:null,standingGbpDays:0,chargePackCreditGbp:null,chargePackCreditGbpDays:0};
 const data={streams:{gridImport:[],gridExport:[]},tariffs:{import:[],export:[]},
  providerDays:[],finance:{days:[day],lifetime,months:[{month:'2026-12',...lifetime},{month:'2026-11',...empty}],
- battery:{verifiedSavingsGbp:null,reason:'Verified flows unavailable'}},
+ battery:{verifiedSavingsGbp:null,knownChargePackRewardsGbp:.81,reason:'Verified flows unavailable'},
+ statements:[{startDay:'2026-12-16',endDay:'2026-12-17',importGbp:.24,exportGbp:1.43,standingGbp:.49,
+ estimated:{importGbp:.24,exportGbp:1.43,standingGbp:.49},
+ supplierIntervals:48,expectedIntervals:48,aggregateMatches:true}]},
  counterDiagnostics:{note:'Unverified counter changes',days:[{day:day.day,samples:10,changes:1,energy:null,evEstimatedKwh:null}]}};
 const document={body:node(),readyState:'complete',querySelectorAll:()=>[],getElementById:()=>null,
  createElement:tag=>tag==='section'?panel:node(tag),addEventListener(){},dispatchEvent(){}};
@@ -44,6 +54,11 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  assert.match(all(finance),/48\/48 priced/);
  assert.match(all(finance),/£4,800 battery recovery: Unavailable/);
  assert.match(all(finance),/all export, not battery profit/);
+ assert.match(all(finance),/Net after standing & recorded rewards/);
+ assert.match(all(finance),/£1\.51/);
+ assert.match(all(finance),/Home billing category/);
+ assert.match(all(finance),/EV billing category/);
+ assert.match(all(finance),/Aggregate amounts match within rounding tolerance/);
  assert.match(all(slots['[data-counters]']),/Unverified counter changes/);
  const selection=finance.children.find(e=>e.tagName==='select');
  selection.value='2026-11';selection.events.change();

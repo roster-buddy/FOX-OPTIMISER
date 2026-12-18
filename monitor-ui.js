@@ -81,34 +81,57 @@
       if(!info)return;
       output.replaceChildren();tableWrap.replaceChildren();
       const tiles=document.createElement('div');tiles.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';output.append(tiles);
-      for(const [title,value,coverage] of [
+      const estimate=info.supplierEstimate;
+      const primary=[
+        ['Net energy incl. recorded Charge Pack rewards',fmt(info.netEnergyWithKnownCreditsGbp),(info.netEnergyWithKnownCreditsGbpDays??0)+'/'+info.days+' matched days · estimate where applicable'],
+        ['Net after standing & recorded rewards',fmt(info.netWithStandingAndCreditsGbp),(info.netWithStandingAndCreditsGbpDays??0)+'/'+info.days+' matched days · positive = benefit'],
+      ];
+      if(estimate)primary.push(
+        ['Supplier-estimated import',fmt(estimate.gbp),estimate.days+'/'+info.days+' complete days'],
+        ['Home billing category',fmt(estimate.homeGbp),kwh(estimate.homeKwh)+' · supplier estimate'],
+        ['EV billing category',fmt(estimate.evGbp),kwh(estimate.evKwh)+' · supplier estimate']);
+      for(const [title,value,coverage] of [...primary,
         ['Grid energy P&L',fmt(info.pnlGbp),info.pnlGbpDays+'/'+info.days+' complete priced days'],
         ['Import cost',fmt(info.import.gbp),info.import.pricedDays+'/'+info.days+' priced days'],
         ['Export earnings',fmt(info.export.gbp),info.export.pricedDays+'/'+info.days+' priced days'],
         ['Metered export vs 12p',fmt(info.exportVs12pGbp),info.exportVs12pGbpDays+'/'+info.days+' priced days · all export, not battery profit'],
-        ['Standing charges',fmt(info.standingGbp),info.standingGbpDays+'/'+info.days+' provider dates'],
+        ['Standing charges',fmt(info.standingUsedGbp??info.standingGbp),(info.standingUsedGbpDays??info.standingGbpDays)+'/'+info.days+' provider dates · estimated where necessary'],
         ['Charge Pack credits',fmt(info.chargePackCreditGbp),info.chargePackCreditGbpDays+' dated credit days · missing credits unknown'],
       ]){
         const tile=document.createElement('div');tile.style.cssText='background:#1a334a;padding:12px;border-radius:9px;overflow-wrap:anywhere';tiles.append(tile);
         paragraph(tile,title,'small');const amount=paragraph(tile,value,'strong');amount.style.cssText='display:block;font-size:1.3rem;margin:5px 0';paragraph(tile,coverage,'small');
       }
       paragraph(output,'Measured import: '+kwh(info.import.kwh)+' ('+info.import.measuredDays+' complete days); measured export: '+kwh(info.export.kwh)+' ('+info.export.measuredDays+' complete days). Import and export subtotals can cover different dates; the P&L uses only matched complete days.');
-      paragraph(output,'£4,800 battery recovery: '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Export comparison and Charge Pack credits do not feed the battery investment tracker.');
+      if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Recorded credit included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Rewards on unmatched dates remain in the separate credit total. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
+      for(const conflict of finance.creditConflicts||[]){
+        if(selection.value==='all'||conflict.day.startsWith(selection.value))
+          paragraph(output,'Reward reconciliation needed on '+conflict.day+': statement '+fmt(conflict.statementGbp)+'; API '+fmt(conflict.apiGbp)+'. Statement amount retained; no duplicate credited.');
+      }
+      for(const bill of finance.statements||[]){
+        if(selection.value!=='all'&&!(bill.startDay.slice(0,7)<=selection.value&&bill.endDay.slice(0,7)>=selection.value))continue;
+        const check=document.createElement('details');output.append(check);
+        paragraph(check,'Bill reconciliation · '+bill.startDay+' to '+bill.endDay+' (exclusive end)','summary');
+        paragraph(check,'Statement: import '+fmt(bill.importGbp)+' · export '+fmt(bill.exportGbp)+' · standing '+fmt(bill.standingGbp)+' · cost before separate credits '+fmt(bill.importGbp+bill.standingGbp-bill.exportGbp));
+        paragraph(check,'Supplier estimate: import '+fmt(bill.estimated.importGbp)+' · export '+fmt(bill.estimated.exportGbp)+' · standing '+fmt(bill.estimated.standingGbp)+' · '+bill.supplierIntervals+'/'+bill.expectedIntervals+' estimated import intervals.');
+        paragraph(check,bill.aggregateMatches?'Aggregate amounts match within rounding tolerance; interval costs remain estimates.':'Not fully reconciled. Differences (estimate minus bill): import '+fmt(bill.differences.importGbp)+', export '+fmt(bill.differences.exportGbp)+', standing '+fmt(bill.differences.standingGbp)+'. No estimated prices are promoted to verified costs.');
+      }
+      paragraph(output,'£4,800 battery recovery: '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Documented Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
       const table=document.createElement('table');table.style.cssText='width:100%;min-width:730px;border-collapse:collapse';
       const header=table.createTHead().insertRow();
-      for(const label of ['End date','Import kWh · cost','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Charge Pack¹']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
+      for(const label of ['End date','Import kWh · recorded cost','Supplier estimate','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Charge Pack¹','Net incl. standing & rewards²']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
       const body=table.createTBody();
       for(const d of finance.days.filter(x=>selection.value==='all'||x.day.startsWith(selection.value)).slice().reverse()){
         const tr=body.insertRow();
         for(const value of [d.day,
           kwh(d.import.kwh)+' · '+fmt(d.import.gbp)+' ('+d.import.pricedIntervals+'/'+d.expected+' priced; '+d.import.intervals+' measured)',
+          d.supplierEstimate?fmt(d.supplierEstimate.gbp)+' ('+d.supplierEstimate.intervals+'/'+d.expected+' matched) · Home '+fmt(d.supplierEstimate.homeGbp)+' · EV '+fmt(d.supplierEstimate.evGbp):'Unavailable',
           kwh(d.export.kwh)+' · '+fmt(d.export.gbp)+' ('+d.export.pricedIntervals+'/'+d.expected+' priced; '+d.export.intervals+' measured)',
-          fmt(d.pnlGbp),fmt(d.exportVs12pGbp),fmt(d.standingGbp),fmt(d.chargePackCreditGbp)]){
+          fmt(d.pnlGbp),fmt(d.exportVs12pGbp),fmt(d.standingUsedGbp??d.standingGbp),fmt(d.chargePackCreditGbp),fmt(d.netWithStandingAndCreditsGbp)+(d.netCostContainsEstimate?' · est.':'')]){
           const td=tr.insertCell();td.textContent=value;td.style.cssText='border-top:1px solid #37506a;padding:8px 6px;vertical-align:top';
         }
       }
       tableWrap.append(table);
-      paragraph(tableWrap,'¹ Standing charge and documented credits use their provider calendar dates, not the 23:30 energy window. The first installation accounting date may be partial.');
+      paragraph(tableWrap,'¹ Standing charge and documented credits use their provider calendar dates, not the 23:30 energy window. The first installation accounting date may be partial. ² Includes recorded rewards only and uses supplier estimates where available; rewards outside matched days are not included in this subtotal.');
     }
     selection.addEventListener('change',render);render();
     const counters=panel.querySelector('[data-counters]');counters.replaceChildren();
@@ -145,7 +168,7 @@
       historyCounts={complete:complete,periods:data.providerDays.length};connectionSummary();
       renderFinance(data);
       var status = panel.querySelector('[data-history-status]');
-      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete accounting days in the calendar. Calendar days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. Standing charges are separate. Charge Pack credits are not included.';
+      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete accounting days in the calendar. Calendar days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes known Charge Pack rewards in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
       ['import','export'].forEach(function(direction){
         var b=data.backfill?.[direction];if(!b?.intervals)return;
