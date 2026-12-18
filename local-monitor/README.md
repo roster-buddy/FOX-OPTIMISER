@@ -95,8 +95,8 @@ by direction and start time; corrected provider records replace the same interva
 The provider standing charge is separated from energy costs, never added twice.
 No Charge Pack credits are inferred. Provider reporting periods are displayed
 with their actual timestamps; the calendar retains Europe/London 23:30 boundaries
-and needs adjacent source days. Historical HA recorder backfill is not implemented.
-A late or missing provider batch therefore leaves gaps visible. Missing EV, battery
+and needs adjacent source days. The optional recorder recovery below fills retained dated cost-sensor records.
+A late or missing provider batch still leaves gaps visible. Missing EV, battery
 source costs, opening inventory and losses keep savings and payback unavailable.
 
 Update an existing installation with `git -C "$HOME/fox-optimiser" pull --ff-only`,
@@ -122,3 +122,51 @@ and conflicting meter corrections block pricing rather than guessing. The
 backfill display reports counts, dates and pricing coverage, not battery savings.
 Current-day missing or late meter data is not filled in. Rerunning the same command
 updates interval keys rather than duplicating them. No gas readings are collected.
+
+
+### Financial accounting adapter
+
+The authenticated local dashboard now shows the complete-day import/export
+ledger, energy P&L, standing charges and explicitly dated Charge Pack credits
+separately, by accounting day, month and since installation. The date ending at
+23:30 uses the preceding day’s 23:30 boundary, including DST. A missing half-hour
+or unconfirmed import rate keeps the corresponding monetary day unavailable.
+Each monthly/lifetime subtotal displays its coverage; the installation day
+may be partial. The 12p comparison values **all metered export** at a hypothetical
+fixed 12p/kWh, then compares it with historically applicable export receipts.
+It is not proof of solar origin, Agile counterfactual prices or battery gain.
+The existing payback core uses verified battery benefits only; absent
+source-specific measurements and opening storage-cost inventory it stays unavailable.
+
+Fox cloud and Ohme cumulative counter changes over the most recent seven days
+appear separately as diagnostics. Counter changes are not time-aligned meter
+intervals. The energy residual is not battery conversion loss; the EV integral is
+not a verified EV meter. Never use these diagnostics to infer household savings,
+force-export profit or solar-origin payback. Existing 400-day raw snapshot
+retention remains unchanged; financial meter and tariff records are no longer
+pruned after 400 days, preserving lifetime financial history.
+
+### Recover HA recorder cost history (read only)
+
+After updating and restarting the existing container, run:
+```bash
+sudo docker exec fox-optimiser-monitor python /app/local-monitor/history.py
+```
+This uses the private existing HA config to GET the previous import cost and
+export income sensors' retained history (14 days, one request per day).
+No token or account metadata is sent to the browser. Each cost batch must pass
+the interval validator before any missing rows are inserted. Existing priced rows
+are not replaced by recorder recovery. Expired recorder history, unavailable
+attributes and missing rows remain unavailable. No changes to HA or battery
+settings. The command can be rerun; a failure leaves existing data intact.
+
+### Dated Charge Pack credits
+
+Credits are independent bill adjustments, not import-rate reductions or export
+income. Only import actual dated bill lines, as private JSON stdin to
+`python /app/local-monitor/credits.py` inside the existing container. Format:
+`[{"id":"stable-line-id","day":"2026-11-05","kind":"charge-pack","gbp":1.23}]`
+(example only, not an actual credit). Rerunning identical lines is idempotent;
+conflicting reuse of an ID rejects the import. Signed corrections use unique
+identifiers. Missing credit dates are unknown until the bill evidence is supplied.
+The public preview never sees any local records.

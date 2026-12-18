@@ -11,6 +11,8 @@ import sqlite3
 import threading
 import time
 import accounting
+import financial_adapter
+import energy_estimates
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -112,10 +114,28 @@ class Monitor:
     def __init__(self, config, data):
         self.config, self.data = config, data
         self.lock = threading.Lock()
+        self.diagnostic_lock = threading.Lock()
+        self.diagnostics = None
+        self.diagnostics_time = 0
         self.latest = {'connected': False, 'fetched_at': None, 'readings': {}, 'error': 'Starting'}
         with sqlite3.connect(data / 'readings.sqlite3') as db:
             db.execute('CREATE TABLE IF NOT EXISTS snapshots (time REAL PRIMARY KEY, payload TEXT NOT NULL)')
             accounting.initialize(db)
+
+    def financial_history(self):
+        # Avoid repeatedly scanning thousands of historical JSON snapshots when
+        # multiple dashboard clients refresh. Raw snapshots remain untouched.
+        now=time.time()
+        with self.diagnostic_lock:
+            with sqlite3.connect(self.data / 'readings.sqlite3') as db:
+                db.execute('BEGIN')
+                history=accounting.read(db)
+                if self.diagnostics is None or now-self.diagnostics_time>=300:
+                    self.diagnostics=energy_estimates.overview(db,now-7*86400)
+                    self.diagnostics_time=now
+        history['finance']=financial_adapter.report(history,now)
+        history['counterDiagnostics']=self.diagnostics
+        return history
 
     def poll(self):
         while True:
@@ -180,8 +200,11 @@ def handler_for(monitor):
                 self.send_payload(payload, 'application/json')
                 return
             if path == '/api/accounting':
-                with sqlite3.connect(monitor.data / 'readings.sqlite3') as db:
-                    payload = json.dumps(accounting.read(db)).encode()
+                try:
+                    payload = json.dumps(monitor.financial_history(),allow_nan=False).encode()
+                except (sqlite3.Error,ValueError,TypeError,OverflowError):
+                    self.send_payload(b'{"error":"Accounting unavailable"}', 'application/json', 503)
+                    return
                 self.send_payload(payload, 'application/json')
                 return
             if path == '/sw.js':
@@ -218,3 +241,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

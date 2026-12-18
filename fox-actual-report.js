@@ -57,7 +57,9 @@ function build(endDay,input,now){
   unavailable('Complete grid import and export pricing required');
  return {importCheck,exportCheck,window,gridImport,gridExport,batteryCharge,evCharge,houseGrid,solarExport,batteryExport,cashBalance,gridBalance,
   savings:household.savings,forceExport:household.forceExport,forceNet:household.forceNet,economicSavings:household.economicSavings,dischargeFlow,solarStorage,directSolarUplift,
-  standingCharge:unavailable('Historical standing charge not connected')};
+  standingCharge:Number.isFinite(input?.standingByDay?.[endDay])&&input.standingByDay[endDay]>=0?
+   {available:true,value:input.standingByDay[endDay],reason:'Provider calendar-date standing charge; separate from 23:30 energy P&L'}:
+   unavailable('Historical standing charge not connected')};
 }
 // Compare matching measured intervals; never spread energy uniformly to force a match.
 function reconcile(streams,keys,window,now,exact){
@@ -105,3 +107,4 @@ function csv(report){
 }
 const api={build,csv};if(node)module.exports=api;else root.FoxActualReport=api;
 })(typeof window!=='undefined'?window:globalThis);
+
