@@ -1,0 +1,104 @@
+import base64
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+import sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import server
+
+
+class Tests(unittest.TestCase):
+    def test_persistence_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor = server.Monitor({}, Path(tmp))
+            readings = server.normalize([])
+            with patch.object(server, 'fetch_states', return_value=readings): monitor.poll_once()
+            stamp = monitor.latest['fetched_at']
+            with patch.object(server, 'fetch_states', side_effect=RuntimeError('PRIVATE-TOKEN')): monitor.poll_once()
+            self.assertFalse(monitor.latest['connected'])
+            self.assertEqual(stamp, monitor.latest['fetched_at'])
+            self.assertNotIn('PRIVATE-TOKEN', json.dumps(monitor.latest))
+            restarted = server.Monitor({}, Path(tmp))
+            self.assertFalse(restarted.latest['connected'])
+            with patch.object(server, 'fetch_states', return_value=readings): restarted.poll_once()
+            self.assertTrue(restarted.latest['connected'])
+            with sqlite3.connect(Path(tmp)/'readings.sqlite3') as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM snapshots').fetchone()[0], 2)
+
+    def test_missing_and_nonfinite_are_not_zero(self):
+        rows = server.normalize([
+            {'entity_id': server.SENSORS['solar'], 'state': '0', 'attributes': {'unit_of_measurement': 'kW'}},
+            {'entity_id': server.SENSORS['soc'], 'state': 'unknown'},
+            {'entity_id': server.SENSORS['load'], 'state': 'NaN'},
+            {'entity_id': 'sensor.private', 'state': 'secret'},
+        ])
+        self.assertEqual(rows['solar']['value'], 0)
+        self.assertIsNone(rows['soc']['value'])
+        self.assertIsNone(rows['load']['value'])
+        self.assertIsNone(rows['export']['value'])
+        self.assertNotIn('secret', json.dumps(rows))
+
+    def test_fixed_get_and_no_redirect_token_forwarding(self):
+        seen = []
+        class HA(BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_GET(self):
+                seen.append((self.command, self.path, self.headers.get('Authorization')))
+                if len(seen) == 1:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'[]')
+                else:
+                    self.send_response(302)
+                    self.send_header('Location', '/unexpected')
+                    self.end_headers()
+        ha = ThreadingHTTPServer(('127.0.0.1', 0), HA)
+        threading.Thread(target=ha.serve_forever, daemon=True).start()
+        try:
+            config = {'ha_url': 'http://127.0.0.1:'+str(ha.server_port), 'token': 'test-only'}
+            result = server.fetch_states(config)
+            self.assertIsNone(result['soc']['value'])
+            with self.assertRaises(HTTPError): server.fetch_states(config)
+            self.assertEqual(seen, [('GET', '/api/states', 'Bearer test-only')]*2)
+        finally:
+            ha.shutdown(); ha.server_close()
+
+    def test_auth_whitelist_and_no_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = {'salt': 'ab'*16, 'token': 'private-ha-token', 'ha_url': 'http://127.0.0.1'}
+            config['password_hash'] = server.password_hash('test-password', config['salt'])
+            monitor = server.Monitor(config, Path(tmp))
+            http = ThreadingHTTPServer(('127.0.0.1', 0), server.handler_for(monitor))
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            origin = 'http://127.0.0.1:'+str(http.server_port)
+            headers = {'Authorization': 'Basic '+base64.b64encode(b'fox:test-password').decode()}
+            try:
+                with self.assertRaises(HTTPError) as error: urlopen(origin+'/api/live')
+                self.assertEqual(error.exception.code, 401)
+                with urlopen(Request(origin+'/api/live', headers=headers)) as response:
+                    body = response.read()
+                    self.assertFalse(json.loads(body)['connected'])
+                    self.assertNotIn(b'private-ha-token', body)
+                for path in ['/config.json', '/local-monitor/server.py', '/.git/config', '/api/services', '/../README.md']:
+                    with self.assertRaises(HTTPError) as error: urlopen(Request(origin+path, headers=headers))
+                    self.assertEqual(error.exception.code, 404)
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(Request(origin+'/api/live', headers=headers, method='POST', data=b'{}'))
+                self.assertEqual(error.exception.code, 501)
+                with urlopen(Request(origin+'/monitor-ui.js', headers=headers)) as response:
+                    self.assertIn(b'HomeClaw measured readings', response.read())
+                with urlopen(Request(origin+'/sw.js', headers=headers)) as response:
+                    self.assertEqual(response.read(), b'')
+                with urlopen(Request(origin+'/', headers=headers)) as response:
+                    self.assertIn(b'<script src="/monitor-ui.js"></script></body>', response.read())
+            finally:
+                http.shutdown(); http.server_close()
+
+
+if __name__ == '__main__':
+    unittest.main()

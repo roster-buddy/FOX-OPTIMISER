@@ -1,0 +1,191 @@
+"""Local telemetry bridge. Only GET /api/states is sent to Home Assistant."""
+import base64
+import hashlib
+import hmac
+import json
+import math
+import os
+from pathlib import Path
+import sqlite3
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get('FOX_MONITOR_DATA', '/data'))
+IMPORT = 'sensor.octopus_energy_electricity_25l3675750_2700009509108_'
+EXPORT = 'sensor.octopus_energy_electricity_25l3675750_2700016058190_export_'
+SENSORS = {
+    'solar': 'sensor.foxess_solar_power',
+    'load': 'sensor.foxess_load_power',
+    'soc': 'sensor.foxess_bat_soc',
+    'charge': 'sensor.foxess_bat_charge_power',
+    'discharge': 'sensor.foxess_bat_discharge_power',
+    'import': 'sensor.foxess_grid_consumption_power',
+    'export': 'sensor.foxess_feedin_power',
+    'solar_energy': 'sensor.foxess_solar',
+    'load_energy': 'sensor.foxess_load',
+    'charge_energy': 'sensor.foxess_bat_charge',
+    'discharge_energy': 'sensor.foxess_bat_discharge',
+    'import_energy': 'sensor.foxess_grid_consumption',
+    'export_energy': 'sensor.foxess_feedin',
+    'import_rate': IMPORT + 'current_rate',
+    'export_rate': EXPORT + 'current_rate',
+    'standing_charge': IMPORT + 'current_standing_charge',
+    'meter_import_total': IMPORT + 'current_total_consumption',
+    'meter_export_total': IMPORT + 'current_total_export',
+    'previous_import_energy': IMPORT + 'previous_accumulative_consumption',
+    'previous_import_cost': IMPORT + 'previous_accumulative_cost',
+    'previous_export_energy': EXPORT + 'previous_accumulative_consumption',
+    'previous_export_income': EXPORT + 'previous_accumulative_cost',
+}
+
+
+def normalize(states):
+    by_id = {s['entity_id']: s for s in states if isinstance(s, dict) and 'entity_id' in s}
+    readings = {}
+    for name, entity in SENSORS.items():
+        s = by_id.get(entity, {})
+        raw = s.get('state')
+        try:
+            value = float(raw)
+            if not math.isfinite(value):
+                value = None
+        except (TypeError, ValueError):
+            value = None
+        readings[name] = dict(entity_id=entity, value=value,
+                              unit=s.get('attributes', {}).get('unit_of_measurement'),
+                              last_updated=s.get('last_updated'),
+                              last_reported=s.get('last_reported'),
+                              status='available' if value is not None else str(raw or 'missing'))
+    return readings
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_states(config):
+    # Fixed endpoint; no service calls, setting changes, or generic proxy.
+    req = Request(config['ha_url'] + '/api/states',
+                  headers={'Authorization': 'Bearer ' + config['token']})
+    with build_opener(NoRedirect).open(req, timeout=20) as response:
+        payload = response.read(4_000_001)
+    if len(payload) > 4_000_000:
+        raise ValueError('Response too large')
+    states = json.loads(payload)
+    if not isinstance(states, list):
+        raise ValueError('Invalid state response')
+    return normalize(states)
+
+
+def password_hash(password, salt):
+    return hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+class Monitor:
+    def __init__(self, config, data):
+        self.config, self.data = config, data
+        self.lock = threading.Lock()
+        self.latest = {'connected': False, 'fetched_at': None, 'readings': {}, 'error': 'Starting'}
+        with sqlite3.connect(data / 'readings.sqlite3') as db:
+            db.execute('CREATE TABLE IF NOT EXISTS snapshots (time REAL PRIMARY KEY, payload TEXT NOT NULL)')
+
+    def poll(self):
+        while True:
+            self.poll_once()
+            time.sleep(60)
+
+    def poll_once(self):
+        try:
+            readings = fetch_states(self.config)
+            now = time.time()
+            result = dict(connected=True, fetched_at=now, readings=readings, error=None)
+            with sqlite3.connect(self.data / 'readings.sqlite3') as db:
+                db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
+                db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
+            with self.lock:
+                self.latest = result
+        except Exception as exc:
+            # Never log exception text: URLs, headers or credentials could appear.
+            error = 'Authentication rejected' if isinstance(exc, HTTPError) and exc.code in (401, 403) else 'Read failed; check Home Assistant connection and local storage'
+            with self.lock:
+                self.latest = {**self.latest, 'connected': False, 'error': error}
+
+
+def handler_for(monitor):
+    class Handler(SimpleHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def send_payload(self, payload, content_type, status=200):
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(payload)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def authorized(self):
+            try:
+                scheme, encoded = self.headers.get('Authorization', '').split(' ', 1)
+                username, password = base64.b64decode(encoded, validate=True).decode().split(':', 1)
+                return (scheme == 'Basic' and username == 'fox' and
+                        hmac.compare_digest(password_hash(password, monitor.config['salt']), monitor.config['password_hash']))
+            except (ValueError, UnicodeError):
+                return False
+
+        def do_GET(self):
+            if not self.authorized():
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="Fox local monitor", charset="UTF-8"')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            path = urlsplit(self.path).path
+            if path == '/api/live':
+                with monitor.lock:
+                    payload = json.dumps(monitor.latest).encode()
+                self.send_payload(payload, 'application/json')
+                return
+            if path == '/sw.js':
+                self.send_payload(b'', 'application/javascript')
+                return
+            # No directory listing, source/config files, credentials, or symlinks.
+            name = 'index.html' if path == '/' else path.lstrip('/')
+            if '/' in name or name.startswith('.') or Path(name).suffix not in {'.html', '.js', '.css', '.svg', '.webmanifest'}:
+                self.send_error(404)
+                return
+            file = ROOT / name
+            if file.is_symlink() or not file.is_file():
+                self.send_error(404)
+                return
+            payload = file.read_bytes()
+            if file.suffix == '.html':
+                payload = payload.replace(b'</body>', b'<script src="/monitor-ui.js"></script></body>')
+            self.send_payload(payload, self.guess_type(str(file)))
+
+        def do_HEAD(self):
+            self.send_error(405)
+
+    return Handler
+
+
+def main():
+    os.umask(0o077)
+    config = json.loads((DATA / 'config.json').read_text())
+    monitor = Monitor(config, DATA)
+    threading.Thread(target=monitor.poll, daemon=True).start()
+    # This service is for a trusted home LAN; never port-forward it.
+    ThreadingHTTPServer(('0.0.0.0', 8099), handler_for(monitor)).serve_forever()
+
+
+if __name__ == '__main__':
+    main()
