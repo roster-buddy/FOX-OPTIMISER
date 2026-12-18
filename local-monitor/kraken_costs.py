@@ -6,6 +6,7 @@ The API's monetary amounts are fractional pence, NOT pounds. Import energy
 must match the stored utility meter. Labels are supplier billing categories,
 not physical device measurements or battery source costs.
 """
+from collections import Counter
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 import json
@@ -81,7 +82,7 @@ def cost(stat):
 
 
 def parse_node(node):
-    """Reject ambiguous labels, duplicate categories and incomplete splits."""
+    """Accept sparse known categories only if their energy reconciles to the meter."""
     start=accounting.timestamp(node['startAt'])
     end=accounting.timestamp(node['endAt'])
     energy=decimal(node['value'])
@@ -106,9 +107,15 @@ def parse_node(node):
             standing=cost(stat)
             if standing<0:
                 raise ValueError('Invalid standing charge')
-    if set(categories)!=set(FIELDS) or abs(sum(v[0] for v in categories.values())-energy)>Decimal('0.000001'):
+    if not categories or abs(sum(v[0] for v in categories.values())-energy)>Decimal('0.000001'):
         raise ValueError('Category energies do not equal total electricity')
-    return (start,end,float(energy),*(float(v) for key in FIELDS for v in categories[key]),
+    # Kraken omits inactive consumption categories (e.g. Home Low during
+    # a standard-rate interval). With at least one explicit category and
+    # the entire measured energy reconciled, omitted known categories have
+    # no allocated consumption. Only sum monetary values actually supplied.
+    # Explicit null/inconsistent costs and unknown labels were rejected above.
+    zero=(Decimal(0),Decimal(0))
+    return (start,end,float(energy),*(float(v) for key in FIELDS for v in categories.get(key,zero)),
             float(standing) if standing is not None else None)
 
 
@@ -116,7 +123,7 @@ def iso(timestamp):
     return datetime.fromtimestamp(timestamp,timezone.utc).isoformat()
 
 
-def fetch_range(token,account,mpan,start,end):
+def fetch_range(token,account,mpan,start,end,diagnostics=None):
     cursor=None
     seen=set()
     rows={}
@@ -139,8 +146,20 @@ def fetch_range(token,account,mpan,start,end):
         for edge in conn['edges']:
             try:
                 row=parse_node(edge['node'])
-            except (TypeError,KeyError,ValueError,AttributeError,OverflowError):
-                # Unsupported/missing interval is a gap rather than a guessed rate.
+            except (TypeError,KeyError,ValueError,AttributeError,OverflowError) as exc:
+                # Report only fixed validation categories, not provider response
+                # bodies, exception text, identifiers or credentials.
+                if diagnostics is not None:
+                    known={
+                        'Category energies do not equal total electricity':'energy split mismatch',
+                        'Unrecognised or duplicate pricing category':'unknown/duplicate tariff category',
+                        'Tax-inclusive GBP estimate required':'missing tax-inclusive GBP cost',
+                        'Invalid category energy/cost':'invalid category energy/cost',
+                        'Not a half-hour electricity measurement':'invalid interval',
+                        'Duplicate standing charge':'duplicate standing charge',
+                        'Invalid standing charge':'invalid standing charge',
+                    }
+                    diagnostics[known.get(str(exc),'other invalid metadata')]+=1
                 continue
             s,e=row[:2]
             if s<start or e>end:
@@ -172,10 +191,11 @@ def run(credentials,path,recent=False):
     if not isinstance(token,str) or not token:
         raise ValueError('No authentication token')
     pending={}
+    diagnostics=Counter()
     cursor=start
     while cursor<end:
         until=min(end,cursor+7*86400)
-        rows=fetch_range(token,credentials['account_id'],backfill.METERS['import'],cursor,until)
+        rows=fetch_range(token,credentials['account_id'],backfill.METERS['import'],cursor,until,diagnostics=diagnostics)
         pending.update(rows)
         print('Supplier estimates: '+iso(cursor)[:10]+' to '+iso(until)[:10]+' · '+str(len(rows))+' valid intervals',flush=True)
         cursor=until
@@ -186,10 +206,13 @@ def run(credentials,path,recent=False):
             s,e,energy=row[:3]
             reference=db.execute("SELECT end,energy FROM raw_meter_intervals WHERE direction='import' AND start=?",(s,)).fetchone()
             if reference is None or reference[0]!=e or abs(reference[1]-energy)>1e-6:
+                diagnostics['meter interval missing or changed']+=1
                 continue
             db.execute('INSERT OR REPLACE INTO kraken_import_estimates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',(*row,time.time()))
             matched+=1
     print(str(matched)+' supplier-estimated intervals matched meter energy; existing verified prices unchanged.')
+    if diagnostics:
+        print('Skipped intervals: '+json.dumps(dict(diagnostics),sort_keys=True))
     if not matched:
         raise ValueError('No tax-inclusive supplier estimates matched the meter')
     # Reward recovery is opportunistic, independent of the cost estimates. If

@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -46,6 +47,35 @@ class KrakenTests(unittest.TestCase):
             n=node(row[0]);change(n)
             with self.assertRaises(ValueError):kraken.parse_node(n)
 
+    def test_sparse_supplier_categories_reconcile_without_guessing_prices(self):
+        s=finance.civil_start(date(2026,11,1))
+        n=node(s,home='0.125',home_cost='2.75')
+        stats=n['metaData']['statistics']
+        # Supplier response shape: no Home Low category during standard rate.
+        stats[0].update(value='0.125',costInclTax=dict(costCurrency='GBP',estimatedAmount='2.75'))
+        stats.pop(1)
+        row=kraken.parse_node(n)
+        self.assertEqual(row[2],.125)
+        self.assertEqual(row[3:5],(0.,0.))
+        self.assertEqual(row[5:7],(.125,.0275))
+        self.assertAlmostEqual(row[-1],.010255)
+        # Unknown category, absent positive energy, explicit missing cost,
+        # or missing all consumption statistics never become zero-priced.
+        for change in [
+            lambda n:n['metaData']['statistics'][0].update(value='0.124'),
+            lambda n:n['metaData']['statistics'][0].update(label='Unknown Rate'),
+            lambda n:n['metaData']['statistics'][0].update(costInclTax=None),
+            lambda n:n['metaData']['statistics'].pop(0),
+        ]:
+            clone=json.loads(json.dumps(n))
+            change(clone)
+            with self.assertRaises(ValueError):
+                kraken.parse_node(clone)
+        zero=node(s,home='0',home_cost='0')
+        zero['metaData']['statistics']=zero['metaData']['statistics'][-1:]
+        with self.assertRaises(ValueError):
+            kraken.parse_node(zero)
+
     def test_pagination_and_out_of_range(self):
         s=finance.civil_start(date(2026,11,1))
         def response(nodes,next_cursor=None):
@@ -55,6 +85,12 @@ class KrakenTests(unittest.TestCase):
         with patch.object(kraken,'request',side_effect=[response([node(s)],'page2'),response([node(s+1800),node(s+3600)])]) as p:
             self.assertEqual(len(kraken.fetch_range('dummy','dummy','dummy',s,s+3600)),2)
             self.assertEqual(p.call_args_list[1].args[1]['cursor'],'page2')
+        sparse_error=node(s+1800)
+        sparse_error['metaData']['statistics'].pop(1)
+        diagnostics=Counter()
+        with patch.object(kraken,'request',return_value=response([node(s),sparse_error])):
+            self.assertEqual(len(kraken.fetch_range('dummy','dummy','dummy',s,s+3600,diagnostics)),1)
+            self.assertEqual(diagnostics,{'energy split mismatch':1})
         with patch.object(kraken,'request',side_effect=[response([node(s)],'page2'),response([node(s,home='0.2')])]):
             with self.assertRaises(ValueError):kraken.fetch_range('dummy','dummy','dummy',s,s+3600)
 
@@ -88,8 +124,15 @@ class KrakenTests(unittest.TestCase):
             for s in range(start,end,1800):
                 db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('import',s,s+1800,.15))
                 db.execute('INSERT INTO raw_meter_intervals VALUES (?,?,?,?)',('export',s,s+1800,.1))
+                n=node(s,home='.1',ev='.05',home_cost='.333',ev_cost='.1665')
+                if (s//1800)%2:
+                    # Standard-rate intervals omit Home Low. Retain exact supplier
+                    # cost/energy, not a hypothetical tariff substitution.
+                    stats=n['metaData']['statistics']
+                    stats[0].update(value='.1',costInclTax=dict(costCurrency='GBP',estimatedAmount='.333'))
+                    stats.pop(1)
                 db.execute('INSERT INTO kraken_import_estimates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                           (*kraken.parse_node(node(s,home='.1',ev='.05',home_cost='.333',ev_cost='.1665')),0))
+                           (*kraken.parse_node(n),0))
             db.execute('INSERT INTO historical_export_rates VALUES (?,?,?)',(start,end,.12))
             credits.save(db,[dict(id='fixture',day=day.isoformat(),kind='charge-pack',gbp=.81)])
             bill=dict(id='test-bill',startDay=day.isoformat(),endDay=(day+timedelta(days=1)).isoformat(),
