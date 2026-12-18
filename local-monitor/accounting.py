@@ -52,6 +52,8 @@ def extract(attributes):
 def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS meter_intervals (direction TEXT, start REAL, end REAL, energy REAL, rate REAL, PRIMARY KEY(direction,start))')
     db.execute('CREATE TABLE IF NOT EXISTS meter_batches (direction TEXT, start REAL, end REAL, standing REAL, PRIMARY KEY(direction,start))')
+    db.execute('CREATE TABLE IF NOT EXISTS raw_meter_intervals (direction TEXT, start REAL, end REAL, energy REAL, PRIMARY KEY(direction,start))')
+    db.execute('CREATE TABLE IF NOT EXISTS historical_export_rates (start REAL, end REAL, rate REAL, PRIMARY KEY(start,end))')
 
 
 def save(db, readings, now):
@@ -70,14 +72,31 @@ def save(db, readings, now):
                    (direction, rows[0]['start'], rows[-1]['end'], batch['standing']))
     db.execute('DELETE FROM meter_intervals WHERE end < ?', (now-400*86400,))
     db.execute('DELETE FROM meter_batches WHERE end < ?', (now-400*86400,))
+    db.execute('DELETE FROM raw_meter_intervals WHERE end < ?', (now-400*86400,))
+    db.execute('DELETE FROM historical_export_rates WHERE end < ?', (now-400*86400,))
 
 
 def read(db):
     streams, tariffs = {}, {}
+    backfill = {}
     for direction, stream in [('import', 'gridImport'), ('export', 'gridExport')]:
         rows = db.execute('SELECT start,end,energy,rate FROM meter_intervals WHERE direction=? ORDER BY start', (direction,)).fetchall()
-        streams[stream] = [dict(start=s*1000, end=e*1000, value=v, source='octopus', measured=True) for s,e,v,r in rows]
-        tariffs[direction] = [dict(start=s*1000, end=e*1000, pence=r*100, confirmed=True) for s,e,v,r in rows]
+        merged = {s:(e,v,r) for s,e,v,r in rows}
+        raw = db.execute('SELECT start,end,energy FROM raw_meter_intervals WHERE direction=? ORDER BY start',(direction,)).fetchall()
+        export = db.execute('SELECT start,end,rate FROM historical_export_rates').fetchall() if direction=='export' else []
+        for s,e,v in raw:
+            old = merged.get(s)
+            rate = old[2] if old and old[0]==e and abs(old[1]-v)<1e-6 else None
+            if rate is None and direction=='export':
+                applicable = {r for a,b,r in export if a<=s and b>=e}
+                if len(applicable)==1:
+                    rate = next(iter(applicable))
+            merged[s] = (e,v,rate)
+        streams[stream] = [dict(start=s*1000, end=e*1000, value=v, source='octopus', measured=True) for s,(e,v,r) in sorted(merged.items())]
+        tariffs[direction] = [dict(start=s*1000, end=e*1000, pence=r*100, confirmed=True) for s,(e,v,r) in sorted(merged.items()) if r is not None]
+        backfill[direction] = dict(intervals=len(raw),start=raw[0][0]*1000 if raw else None,
+                                   end=raw[-1][1]*1000 if raw else None,
+                                   pricedIntervals=sum(1 for s,e,v in raw if merged[s][2] is not None))
     # Separate provider-day summaries explicitly retain midnight boundaries.
     summaries = []
     for start,end,standing in db.execute("SELECT start,end,standing FROM meter_batches WHERE direction='import' ORDER BY start"):
@@ -91,4 +110,4 @@ def read(db):
         summaries.append(dict(start=start*1000,end=end*1000,importKwh=energy_in,exportKwh=energy_out,
                               importCost=cost_in,exportIncome=cost_out,standingCharge=standing,
                               pnl=cost_out-cost_in,netCostIncludingStanding=cost_in+standing-cost_out))
-    return dict(streams=streams, tariffs=tariffs, providerDays=summaries)
+    return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill)

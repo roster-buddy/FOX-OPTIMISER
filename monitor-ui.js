@@ -72,6 +72,12 @@
       var status = panel.querySelector('[data-history-status]');
       status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete accounting days in the calendar. Calendar days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. Standing charges are separate. Charge Pack credits are not included.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
+      ['import','export'].forEach(function(direction){
+        var b=data.backfill?.[direction];if(!b?.intervals)return;
+        var row=document.createElement('p');
+        row.textContent='Historical '+direction+': '+b.intervals+' half-hour readings · '+dayKey(b.start)+' → '+dayKey(b.end-1)+' · '+b.pricedIntervals+' intervals with verified applicable pricing.'+(direction==='import'?' Other import costs await verification of Intelligent charging discounts.':'');
+        box.append(row);
+      });
       data.providerDays.slice(-7).reverse().forEach(function(d){
         var row = document.createElement('p');
         var pretty = new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
