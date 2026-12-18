@@ -176,7 +176,10 @@ The public preview never sees any local records.
 The optional Kraken importer retrieves the supplier's half-hour consumption
 statistics, including Home Low/Standard and EV Low/Standard categories. It
 requires tax-inclusive GBP estimates (the API amount is in fractional pence)
-and a complete matching energy split. Every interval is matched to the existing
+and a complete matching energy split. Kraken may omit inactive billing categories;
+known omitted categories have zero allocation only when at least one explicit
+category is present and all reported category energy reconciles to the meter. No
+missing or malformed monetary amount is treated as zero. Every interval is matched to the existing
 raw Octopus import meter. Corrections invalidate mismatched estimates rather
 than silently repricing. Estimates are retained in a **separate table**;
 actual Home Assistant/provider rate records remain unchanged. Supplier billing
