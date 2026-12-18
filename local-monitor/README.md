@@ -14,6 +14,10 @@ Ohme snapshots include `sensor.ohme_home_pro_power` and the user-created
 explicitly marked `estimated_from_power`: its cumulative kWh begin at helper
 creation, not midnight, and cannot backfill previous charging. Neither sensor
 is promoted to verified EV/grid interval accounting or subtracted from site load.
+The charge-slots sensor is displayed as reported time ranges only, with sensor
+timestamps. It supplies no dates, so the monitor does not infer today/tomorrow,
+convert the ranges into dated dispatch instructions or treat planned charging as
+delivered energy. Missing or invalid schedule text remains unavailable.
 
 The connector makes one authenticated GET to `/api/states` every minute. FoxCloud
 itself still updates on its configured interval. Only the listed numeric sensors,
