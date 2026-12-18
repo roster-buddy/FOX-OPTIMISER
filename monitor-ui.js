@@ -139,6 +139,7 @@
             tile.style.cssText='background:#1a334a;padding:12px;border-radius:9px';reportTiles.append(tile);
             paragraph(tile,label,'small');paragraph(tile,kwh(item.kwh),'strong');paragraph(tile,item.days+'/'+report.days+' reported days','small');
           }
+          if(report.pairedChargeDischargeDays>0&&report.energy.charge.days===report.pairedChargeDischargeDays&&report.energy.discharge.days===report.pairedChargeDischargeDays&&report.energy.charge.kwh>0)paragraph(section,'Gross discharge / charge ratio: '+(100*report.energy.discharge.kwh/report.energy.charge.kwh).toFixed(1)+'% · not round-trip efficiency.');
           paragraph(section,'Charge minus discharge: '+kwh(report.chargeMinusDischargeKwh)+' across '+report.pairedChargeDischargeDays+' paired days. This includes changes in stored energy and is not a battery loss measurement.');
           if(report.energy.pv.kwh===0)paragraph(section,'The PV report channel is zero. It may be unsupported; this does not prove zero solar production.');
           for(const dir of ['import','export']){
@@ -158,6 +159,21 @@
             for(const value of [d.day,kwh(d.energy.charge),kwh(d.energy.discharge),kwh(d.energy.load),kwh(d.energy.pv),
               kwh(d.energy.import)+' / '+kwh(d.meter.import),kwh(d.energy.export)+' / '+kwh(d.meter.export)]){
               const td=tr.insertCell();td.textContent=value;td.style.cssText='border-top:1px solid #37506a;padding:8px 6px'; 
+            }
+          }
+          const sampleReport=data.foxcloudSamples;
+          if(sampleReport){
+            const sample=selection.value==='all'?sampleReport.lifetime:sampleReport.months.find(x=>x.month===selection.value);
+            const estimates=document.createElement('details');section.append(estimates);
+            paragraph(estimates,'Timestamped inverter samples and estimates','summary');
+            if(!sample||!sample.days)paragraph(estimates,'No usable timestamped sample history yet.');
+            else{
+              paragraph(estimates,sample.days+' sampled dates · integrated instantaneous power, requiring 95% daily coverage for energy subtotals. Gaps are not filled.');
+              for(const [key,label] of [['charge','Estimated charged'],['discharge','Estimated discharged'],['pv','Estimated PV input'],['meter2','Estimated meter 2 (signed)']]){
+                const m=sample.power[key];paragraph(estimates,label+': '+kwh(m.kwh)+' ('+m.days+' qualifying days)');
+              }
+              paragraph(estimates,'SoC-adjusted reported energy gap: '+kwh(sample.nominalAdjustedGap.value)+' ('+sample.nominalAdjustedGap.days+' paired days; assumes '+sampleReport.nominalCapacityKwh+' kWh nominal capacity). This is an approximate energy imbalance, not verified battery conversion loss.');
+              paragraph(estimates,'Meter export during sampled battery discharge: '+kwh(sample.overlapExport.value)+' · '+fmt(sample.overlapRevenue.value)+' across '+sample.overlapIntervals+' eligible intervals. This is total metered export during those periods, not proof of battery origin or incremental battery income.');
             }
           }
           paragraph(section,'Neither export origin, physical EV exclusion nor storage conversion losses can be determined from daily totals alone. No battery financial benefit is inferred here.');

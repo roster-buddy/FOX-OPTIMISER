@@ -67,3 +67,9 @@ echo 'Recovering inverter daily energy reports (read only)...'
 if ! foxcloud_credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/foxcloud_history.py "$@"; then
   echo 'FoxCloud report refresh unavailable; existing inverter and Octopus records retained.'
 fi
+
+# Time-resolved samples are optional and never block supplier accounting.
+echo 'Recovering timestamped FoxCloud power and SoC samples (read only)...'
+if ! foxcloud_credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/foxcloud_samples.py "$@"; then
+  echo 'FoxCloud sample refresh unavailable; existing records retained.'
+fi

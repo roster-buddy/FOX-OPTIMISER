@@ -44,6 +44,9 @@ const inverter={days:1,energy,pairedChargeDischargeDays:1,chargeMinusDischargeKw
  comparison:{import:{days:1,inverterKwh:4.8,meterKwh:4.7,differenceKwh:.1},export:{days:1,inverterKwh:1,meterKwh:1,differenceKwh:0}}};
 data.foxcloud={latestRetrievedAt:1797360300,lifetime:inverter,months:[{month:'2026-12',...inverter}],
  days:[{day:day.day,energy:{charge:7,discharge:5,load:8,pv:0,import:4.8,export:1},meter:{import:4.7,export:1}}]};
+const sampleSummary={days:1,power:{charge:{kwh:7,days:1},discharge:{kwh:5,days:1},pv:{kwh:0,days:1},meter2:{kwh:1,days:1}},
+ nominalAdjustedGap:{value:1,days:1},overlapExport:{value:.5,days:1},overlapRevenue:{value:.06,days:1},overlapIntervals:1};
+data.foxcloudSamples={nominalCapacityKwh:10,lifetime:sampleSummary,months:[{month:'2026-12',...sampleSummary}]};
 const document={body:node(),readyState:'complete',querySelectorAll:()=>[],getElementById:()=>null,
  createElement:tag=>tag==='section'?panel:node(tag),addEventListener(){},dispatchEvent(){}};
 const window={};
@@ -66,6 +69,9 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  assert.match(all(finance),/Inverter daily energy reports/);
  assert.match(all(finance),/Charge minus discharge: 2.00 kWh/);
  assert.match(all(finance),/not a battery loss measurement/);
+ assert.match(all(finance),/Gross discharge \/ charge ratio/);
+ assert.match(all(finance),/SoC-adjusted reported energy gap: 1.00 kWh/);
+ assert.match(all(finance),/not proof of battery origin or incremental battery income/);
  assert.match(all(finance),/Rewards outside that matched subtotal: £0.00/);
  assert.match(all(finance),/EV billing category/);
  assert.match(all(finance),/Aggregate amounts match within rounding tolerance/);
