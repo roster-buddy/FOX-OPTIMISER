@@ -78,8 +78,13 @@ class Tests(unittest.TestCase):
             origin = 'http://127.0.0.1:'+str(http.server_port)
             headers = {'Authorization': 'Basic '+base64.b64encode(b'fox:test-password').decode()}
             try:
-                with self.assertRaises(HTTPError) as error: urlopen(origin+'/api/live')
-                self.assertEqual(error.exception.code, 401)
+                for endpoint in ['/api/live', '/api/accounting']:
+                    with self.assertRaises(HTTPError) as error: urlopen(origin+endpoint)
+                    self.assertEqual(error.exception.code, 401)
+                with urlopen(Request(origin+'/api/accounting', headers=headers)) as response:
+                    history = json.loads(response.read())
+                    self.assertEqual(history['providerDays'], [])
+                    self.assertEqual(history['streams']['gridImport'], [])
                 with urlopen(Request(origin+'/api/live', headers=headers)) as response:
                     body = response.read()
                     self.assertFalse(json.loads(body)['connected'])

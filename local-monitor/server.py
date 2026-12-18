@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import threading
 import time
+import accounting
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -61,6 +62,8 @@ def normalize(states):
                               last_updated=s.get('last_updated'),
                               last_reported=s.get('last_reported'),
                               status='available' if value is not None else str(raw or 'missing'))
+        if name in ('previous_import_cost', 'previous_export_income'):
+            readings[name]['accounting'] = accounting.extract(s.get('attributes', {}))
     return readings
 
 
@@ -94,6 +97,7 @@ class Monitor:
         self.latest = {'connected': False, 'fetched_at': None, 'readings': {}, 'error': 'Starting'}
         with sqlite3.connect(data / 'readings.sqlite3') as db:
             db.execute('CREATE TABLE IF NOT EXISTS snapshots (time REAL PRIMARY KEY, payload TEXT NOT NULL)')
+            accounting.initialize(db)
 
     def poll(self):
         while True:
@@ -104,10 +108,12 @@ class Monitor:
         try:
             readings = fetch_states(self.config)
             now = time.time()
-            result = dict(connected=True, fetched_at=now, readings=readings, error=None)
+            live = {key: {k:v for k,v in reading.items() if k != 'accounting'} for key,reading in readings.items()}
+            result = dict(connected=True, fetched_at=now, readings=live, error=None)
             with sqlite3.connect(self.data / 'readings.sqlite3') as db:
                 db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
                 db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
+                accounting.save(db, readings, now)
             with self.lock:
                 self.latest = result
         except Exception as exc:
@@ -153,6 +159,11 @@ def handler_for(monitor):
             if path == '/api/live':
                 with monitor.lock:
                     payload = json.dumps(monitor.latest).encode()
+                self.send_payload(payload, 'application/json')
+                return
+            if path == '/api/accounting':
+                with sqlite3.connect(monitor.data / 'readings.sqlite3') as db:
+                    payload = json.dumps(accounting.read(db)).encode()
                 self.send_payload(payload, 'application/json')
                 return
             if path == '/sw.js':
