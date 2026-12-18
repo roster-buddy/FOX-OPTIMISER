@@ -42,6 +42,8 @@ SENSORS = {
     'previous_import_cost': IMPORT + 'previous_accumulative_cost',
     'previous_export_energy': EXPORT + 'previous_accumulative_consumption',
     'previous_export_income': EXPORT + 'previous_accumulative_cost',
+    'ev_power': 'sensor.ohme_home_pro_power',
+    'ev_energy_estimated': 'sensor.ohme_home_pro_ohme_ev_energy_estimated',
 }
 
 
@@ -62,6 +64,8 @@ def normalize(states):
                               last_updated=s.get('last_updated'),
                               last_reported=s.get('last_reported'),
                               status='available' if value is not None else str(raw or 'missing'))
+        if name == 'ev_energy_estimated':
+            readings[name]['quality'] = 'estimated_from_power'
         if name in ('previous_import_cost', 'previous_export_income'):
             readings[name]['accounting'] = accounting.extract(s.get('attributes', {}))
     return readings

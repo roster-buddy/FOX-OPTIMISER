@@ -5,12 +5,15 @@
   panel.style.cssText = 'max-width:1074px;margin:16px auto;padding:20px;background:#122234;color:#edf5ff;border:1px solid #37506a;border-radius:14px;font:16px system-ui';
   panel.innerHTML = '<h2>HomeClaw measured readings</h2><p data-status>Connecting…</p><div data-readings></div><p>Monitoring only · Octopus retains battery control. Cloud readings can lag. Household battery savings and payback await verified charging costs, losses and house-only energy.</p><h3>Recorded Octopus costs and earnings</h3><p data-history-status>Loading dated meter records…</p><div data-history></div>';
   document.body.prepend(panel);
-  var labels = {solar:'Solar power',load:'Site load (EV scope not yet verified)',soc:'Battery charge',charge:'Battery charging',discharge:'Battery discharging',import:'Grid import',export:'Grid export',import_rate:'Current import rate',export_rate:'Current export rate'};
+  var labels = {solar:'Solar power',load:'Site load (EV scope not yet verified)',soc:'Battery charge',charge:'Battery charging',discharge:'Battery discharging',import:'Grid import',export:'Grid export',import_rate:'Current import rate',export_rate:'Current export rate',ev_power:'Ohme EV charging power',ev_energy_estimated:'Ohme estimated EV energy (cumulative since helper setup, not today’s total)'};
+  var ohmeAvailable = false;
   async function refresh() {
     try {
       var response = await fetch('/api/live', {cache:'no-store',credentials:'same-origin'});
       if (!response.ok) throw new Error('Connection failed');
       var data = await response.json();
+      ohmeAvailable = data.connected && typeof data.readings?.ev_power?.value === 'number';
+      connectionSummary();
       var age = data.fetched_at ? Math.floor(Date.now()/1000-data.fetched_at) : null;
       panel.querySelector('[data-status]').textContent = data.connected && age !== null && age < 180 ? 'Home Assistant connected · last read '+age+' seconds ago' : 'Connection unavailable or stale · '+(data.error || 'waiting for a new reading');
       var box = panel.querySelector('[data-readings]');
@@ -41,7 +44,7 @@
       if(name.textContent==='Recorded readings') {value.textContent=historyCounts.complete+' complete accounting days';note.textContent=historyCounts.periods+' Octopus reporting periods saved';}
       if(name.textContent==='Home Assistant') {value.textContent='Local monitor configured';note.textContent='Connection status shown above';}
       if(name.textContent==='Fox ESS EVO10') {value.textContent='Live snapshots';note.textContent='Battery savings history still unverified';}
-      if(name.textContent==='Octopus / Ohme') {value.textContent='Octopus meter history';note.textContent='Ohme / EV not connected';}
+      if(name.textContent==='Octopus / Ohme') {value.textContent='Octopus meter history';note.textContent=ohmeAvailable?'Ohme power connected; EV energy estimated':'Ohme readings unavailable';}
     });
   }
   document.addEventListener('click',function(event){if(event.target.closest('#foxDashboardNav, .fox-dashboard-shortcut'))setTimeout(connectionSummary,0);});

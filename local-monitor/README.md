@@ -9,6 +9,12 @@ savings, or control the battery. Home Assistant and FoxCloud integrations must a
 Solar uses `sensor.foxess_solar_power`, not the unused PV inputs. Site load is not
 labelled house-only until EV wiring/scope is verified.
 
+Ohme snapshots include `sensor.ohme_home_pro_power` and the user-created
+`sensor.ohme_home_pro_ohme_ev_energy_estimated` Integral helper. The latter is
+explicitly marked `estimated_from_power`: its cumulative kWh begin at helper
+creation, not midnight, and cannot backfill previous charging. Neither sensor
+is promoted to verified EV/grid interval accounting or subtracted from site load.
+
 The connector makes one authenticated GET to `/api/states` every minute. FoxCloud
 itself still updates on its configured interval. Only the listed numeric sensors,
 units, timestamps and validated cost-interval fields are persisted or served. Unknown is never converted to zero.
