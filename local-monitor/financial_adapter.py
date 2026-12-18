@@ -150,6 +150,8 @@ def summarize(days):
     result['supplierEstimate']['intervals']=sum(d['supplierEstimate']['intervals'] for d in days)
     result['estimatedNetDays']=sum(d['netWithStandingAndCreditsGbp'] is not None and d['netCostContainsEstimate'] for d in days)
     result['creditsIncludedInNetWithStandingGbp']=sum(d['knownCreditIncludedGbp'] for d in days if d['netWithStandingAndCreditsGbp'] is not None)
+    result['creditsOutsideNetWithStandingGbp']=(round(result['chargePackCreditGbp']-result['creditsIncludedInNetWithStandingGbp'],2)
+                                                if result['chargePackCreditGbp'] is not None else None)
     for direction in ('import','export'):
         vals = [d[direction]['gbp'] for d in days if d[direction]['gbp'] is not None]
         energies = [d[direction]['kwh'] for d in days if d[direction]['kwh'] is not None]

@@ -156,6 +156,7 @@ class KrakenTests(unittest.TestCase):
             self.assertIsNone(r['days'][-1]['netWithStandingAndCreditsGbp'])
             self.assertAlmostEqual(r['lifetime']['chargePackCreditGbp'],.81)
             self.assertEqual(r['lifetime']['creditsIncludedInNetWithStandingGbp'],0)
+            self.assertAlmostEqual(r['lifetime']['creditsOutsideNetWithStandingGbp'],.81)
 
 
     def test_finalised_rewards_are_not_double_counted_or_projected(self):

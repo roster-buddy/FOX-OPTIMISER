@@ -195,7 +195,8 @@ existing credentials from the local HA container directly into the authenticated
 read-only API clients; it never puts them into command-line arguments, browser
 state, files, or console output. The GraphQL authentication mutation only obtains
 a token; measurement retrieval uses a fixed read query. No energy device
-settings or service calls are made. There is no automatic scheduling installed.
+settings or service calls are made. To enable the optional daily timer on
+a systemd HomeClaw host, use the installer below.
 
 The dashboard includes separate supplier-estimated import and Home/EV costs,
 estimated standing charges, matched-day net energy result including documented
@@ -229,3 +230,40 @@ warning. Other credits, payments and provisional transactions are ignored.
 If this optional account query is not available, existing statement credits
 continue to work without change. Provider transaction IDs are not sent to the
 dashboard. No future reward is generated or assumed.
+
+
+### Daily Octopus refresh (HomeClaw systemd)
+After one complete historical import, run:
+
+```bash
+bash "$HOME/fox-optimiser/local-monitor/install_sync_timer.sh"
+sudo systemctl start fox-optimiser-sync.service
+```
+
+The installer copies the audited sync wrapper and service/timer files to
+root-owned host locations; it does not execute a user-writable checkout as
+root on each timer tick. The timer runs at 10:15 Europe/London daily and
+catches missed runs after startup. It refreshes meter history and the most
+recent 14 days of supplier prices, plus posted rewards. A full historical
+rerun remains available through `sudo /usr/local/sbin/fox-optimiser-sync`.
+The installed wrapper uses a host lock to prevent simultaneous timer/manual
+refreshes. No credentials are written to disk by the wrapper and no HA
+service or battery control endpoint is called. Docker access is the same
+local access already used for the manual refresh; no Docker socket is
+mounted into the monitor container.
+
+The authenticated dashboard reports the last attempt and last successful
+refresh. An unsuccessful refresh retains the previous data, and a stuck
+running status is surfaced after 20 minutes. Meter records, validated prices,
+estimates and posted rewards are idempotently maintained by their importers;
+a successful refresh does not guarantee that the supplier has published all
+current intervals. Coverage remains explicit.
+
+To inspect or stop the timer without deleting records:
+
+```bash
+sudo systemctl list-timers --all fox-optimiser-sync.timer
+sudo journalctl -u fox-optimiser-sync.service -n 30 --no-pager
+sudo systemctl disable --now fox-optimiser-sync.timer
+```
+The installer is repeatable when the wrapper or service configuration changes.

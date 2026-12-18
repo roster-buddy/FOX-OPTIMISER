@@ -1,0 +1,12 @@
+[Unit]
+Description=Fox Optimiser read-only Octopus data refresh
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fox-optimiser-sync --recent
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

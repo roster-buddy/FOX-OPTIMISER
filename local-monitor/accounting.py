@@ -57,6 +57,7 @@ def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS kraken_import_estimates (start REAL PRIMARY KEY,end REAL,energy REAL,home_low_kwh REAL,home_low_gbp REAL,home_standard_kwh REAL,home_standard_gbp REAL,ev_low_kwh REAL,ev_low_gbp REAL,ev_standard_kwh REAL,ev_standard_gbp REAL,standing_gbp REAL,retrieved_at REAL)')
     db.execute('CREATE TABLE IF NOT EXISTS kraken_reward_credits (id TEXT PRIMARY KEY,day TEXT NOT NULL,pence INTEGER NOT NULL,active INTEGER NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS bill_periods (id TEXT PRIMARY KEY,start_day TEXT NOT NULL,end_day TEXT NOT NULL,import_kwh REAL NOT NULL,import_gbp REAL NOT NULL,export_kwh REAL NOT NULL,export_gbp REAL NOT NULL,standing_gbp REAL NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS octopus_sync_status (id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL,mode TEXT NOT NULL,last_attempt REAL NOT NULL,last_success REAL,last_failure REAL)')
     db.execute('CREATE TABLE IF NOT EXISTS historical_export_rates (start REAL, end REAL, rate REAL, PRIMARY KEY(start,end))')
 
 
@@ -142,6 +143,8 @@ def read(db):
                               retrievedAt=retrieved))
     statements=[dict(startDay=a,endDay=b,importKwh=ik,importGbp=ic,exportKwh=ek,exportGbp=ec,standingGbp=sc)
                 for a,b,ik,ic,ek,ec,sc in db.execute('SELECT start_day,end_day,import_kwh,import_gbp,export_kwh,export_gbp,standing_gbp FROM bill_periods ORDER BY start_day')]
-    return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill,
+    sync=db.execute('SELECT state,mode,last_attempt,last_success,last_failure FROM octopus_sync_status WHERE id=1').fetchone()
+    sync_status=dict(zip(('state','mode','lastAttempt','lastSuccess','lastFailure'),sync)) if sync else None
+    return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill,syncStatus=sync_status,
                 standingCharges=standing_charges,billCredits=credits,supplierEstimates=estimates,
                 billPeriods=statements,creditConflicts=credit_conflicts)

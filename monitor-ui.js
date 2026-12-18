@@ -64,6 +64,12 @@
     }
     paragraph(host,'Financial accounting · recorded meter history','h3');
     paragraph(host,'Accounting dates end at 23:30 London time. Every total below is a subtotal of complete days; missing energy or price intervals are never counted as zero.');
+    const sync=data.syncStatus;
+    if(sync){
+      const when=t=>Number.isFinite(t)?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/London'}).format(new Date(t*1000)):'Not yet recorded';
+      const state=sync.state==='success'?'Completed':sync.state==='failure'?'Failed — previous data retained':sync.state==='running'?(Date.now()/1000-sync.lastAttempt>1200?'Interrupted or overdue':'In progress'):'Unknown';
+      paragraph(host,'Octopus refresh: '+state+' · Last success: '+when(sync.lastSuccess)+' · Last attempt: '+when(sync.lastAttempt));
+    }else paragraph(host,'Octopus refresh: no recorded sync status yet.');
     const selection=document.createElement('select');selection.setAttribute('aria-label','Financial accounting month');
     const previous=host.dataset.selectedMonth||finance.months[0]?.month||'all';
     for(const [value,label] of [['all','Since installation · 5 October 2026'],...finance.months.map(m=>[m.month,m.month])]){
@@ -92,7 +98,7 @@
         ['EV billing category',fmt(estimate.evGbp),kwh(estimate.evKwh)+' · supplier estimate']);
       for(const [title,value,coverage] of [...primary,
         ['Grid energy P&L',fmt(info.pnlGbp),info.pnlGbpDays+'/'+info.days+' complete priced days'],
-        ['Import cost',fmt(info.import.gbp),info.import.pricedDays+'/'+info.days+' priced days'],
+        ['Recorded-rate import cost',fmt(info.import.gbp),info.import.pricedDays+'/'+info.days+' priced days'],
         ['Export earnings',fmt(info.export.gbp),info.export.pricedDays+'/'+info.days+' priced days'],
         ['Metered export vs 12p',fmt(info.exportVs12pGbp),info.exportVs12pGbpDays+'/'+info.days+' priced days · all export, not battery profit'],
         ['Standing charges',fmt(info.standingUsedGbp??info.standingGbp),(info.standingUsedGbpDays??info.standingGbpDays)+'/'+info.days+' provider dates · estimated where necessary'],
@@ -102,7 +108,7 @@
         paragraph(tile,title,'small');const amount=paragraph(tile,value,'strong');amount.style.cssText='display:block;font-size:1.3rem;margin:5px 0';paragraph(tile,coverage,'small');
       }
       paragraph(output,'Measured import: '+kwh(info.import.kwh)+' ('+info.import.measuredDays+' complete days); measured export: '+kwh(info.export.kwh)+' ('+info.export.measuredDays+' complete days). Import and export subtotals can cover different dates; the P&L uses only matched complete days.');
-      if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Recorded credit included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Rewards on unmatched dates remain in the separate credit total. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
+      if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Recorded credit included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Rewards outside that matched subtotal: '+fmt(info.creditsOutsideNetWithStandingGbp)+'. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
       for(const conflict of finance.creditConflicts||[]){
         if(selection.value==='all'||conflict.day.startsWith(selection.value))
           paragraph(output,'Reward reconciliation needed on '+conflict.day+': statement '+fmt(conflict.statementGbp)+'; API '+fmt(conflict.apiGbp)+'. Statement amount retained; no duplicate credited.');

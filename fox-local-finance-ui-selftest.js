@@ -28,12 +28,12 @@ const lifetime={days:73,pnlGbpDays:1,pnlGbp:.3264,exportVs12pGbpDays:1,exportVs1
  supplierEstimate:{gbp:.24,days:1,homeGbp:.16,evGbp:.08,homeKwh:3.2,evKwh:1.6},
  netEnergyWithKnownCreditsGbp:2.0004,netEnergyWithKnownCreditsGbpDays:1,
  netWithStandingAndCreditsGbp:1.5104,netWithStandingAndCreditsGbpDays:1,
- creditsIncludedInNetWithStandingGbp:.81};
+ creditsIncludedInNetWithStandingGbp:.81,creditsOutsideNetWithStandingGbp:0};
 const empty={days:30,pnlGbpDays:0,pnlGbp:null,exportVs12pGbpDays:0,exportVs12pGbp:null,
  import:{gbp:null,kwh:null,measuredDays:0,pricedDays:0},export:{gbp:null,kwh:null,measuredDays:0,pricedDays:0},
  standingGbp:null,standingGbpDays:0,chargePackCreditGbp:null,chargePackCreditGbpDays:0};
 const data={streams:{gridImport:[],gridExport:[]},tariffs:{import:[],export:[]},
- providerDays:[],finance:{days:[day],lifetime,months:[{month:'2026-12',...lifetime},{month:'2026-11',...empty}],
+ providerDays:[],syncStatus:{state:'success',mode:'recent',lastAttempt:1797360000,lastSuccess:1797360300,lastFailure:null},finance:{days:[day],lifetime,months:[{month:'2026-12',...lifetime},{month:'2026-11',...empty}],
  battery:{verifiedSavingsGbp:null,knownChargePackRewardsGbp:.81,reason:'Verified flows unavailable'},
  statements:[{startDay:'2026-12-16',endDay:'2026-12-17',importGbp:.24,exportGbp:1.43,standingGbp:.49,
  estimated:{importGbp:.24,exportGbp:1.43,standingGbp:.49},
@@ -57,6 +57,8 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  assert.match(all(finance),/Net after standing & recorded rewards/);
  assert.match(all(finance),/£1\.51/);
  assert.match(all(finance),/Home billing category/);
+ assert.match(all(finance),/Octopus refresh: Completed/);
+ assert.match(all(finance),/Rewards outside that matched subtotal: £0.00/);
  assert.match(all(finance),/EV billing category/);
  assert.match(all(finance),/Aggregate amounts match within rounding tolerance/);
  assert.match(all(slots['[data-counters]']),/Unverified counter changes/);
