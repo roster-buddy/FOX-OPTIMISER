@@ -106,7 +106,7 @@ function setup(){
   };
   function renderReport(w){
    const body=panel.querySelector('#foxActualRows');body.replaceChildren();
-   const report=root.FoxActualReport?.build(input.value,{},Date.now());
+   const report=root.FoxActualReport?.build(input.value,root.FoxLocalAccounting?.input||{},Date.now());
    currentReport=report;
    if(download)download.disabled=!root.FoxActualReport?.csv(report);
    const money=x=>x?.available&&Number.isFinite(x.value)?((x.value<0?'−£':'£')+Math.abs(x.value).toFixed(2)):'Awaiting readings';
@@ -162,9 +162,12 @@ function setup(){
     body.append(row);
    }
   }
-  input.addEventListener('change',update);update();
+  input.addEventListener('change',update);
+  document.addEventListener('fox:local-accounting-updated',update);
+  update();
  };
  if(document.readyState!=='complete')document.addEventListener('DOMContentLoaded',init);else init();
 }
 })(typeof window!=='undefined'?window:globalThis);
+
 

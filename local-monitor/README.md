@@ -1,16 +1,17 @@
 # HomeClaw monitoring connector
 
-This first hardware connection serves the existing Fox Optimiser app locally,
+This hardware connection serves the existing Fox Optimiser app locally,
 adds a measured-readings panel and records selected Home Assistant snapshots in
-SQLite for up to 400 days. It does **not** populate the financial calendar, derive
-half-hour energy from instantaneous power, calculate battery savings, or control
-the battery. Home Assistant and FoxCloud integrations must already be working.
+SQLite for up to 400 days. It retains validated Octopus half-hour energy and the rate applicable to each interval,
+and populates calendar days only when the full 23:30-to-23:30 period is present.
+It does not derive energy from instantaneous power, calculate unverified battery
+savings, or control the battery. Home Assistant and FoxCloud integrations must already be working.
 Solar uses `sensor.foxess_solar_power`, not the unused PV inputs. Site load is not
 labelled house-only until EV wiring/scope is verified.
 
 The connector makes one authenticated GET to `/api/states` every minute. FoxCloud
 itself still updates on its configured interval. Only the listed numeric sensors,
-units and timestamps are persisted or served. Unknown is never converted to zero.
+units, timestamps and validated cost-interval fields are persisted or served. Unknown is never converted to zero.
 No settings/services endpoints, redirects, arbitrary proxy, or Docker socket.
 The HA token may have write permissions: the connector is read-only by implementation,
 not a claim that Home Assistant issued a read-only token. A dedicated non-admin
@@ -37,13 +38,13 @@ Start using Docker (Python image supports ARM64):
 sudo docker run -d --name fox-optimiser-monitor --restart unless-stopped \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp \
-  -p 192.168.0.32:8099:8099 \
+  -p 192.168.0.32:8100:8099 \
   --mount "type=bind,src=$HOME/fox-optimiser,dst=/app,readonly" \
   --mount "type=bind,src=$HOME/.fox-optimiser,dst=/data" \
   python:3.13-alpine python /app/local-monitor/server.py
 ```
 
-Open `http://192.168.0.32:8099/`, username `fox`, using the separate app password.
+Open `http://192.168.0.32:8100/`, username `fox`, using the separate app password.
 This uses HTTP and HTTP Basic authentication on a **trusted private home LAN**,
 like the existing HA URL. Do not port-forward, publish or expose this port. Use
 HTTPS/VPN before remote or untrusted-network use. No CORS access from public Pages.
@@ -74,3 +75,5 @@ alone cannot establish billable energy, battery origin, EV exclusion or payback.
 python3 -m unittest discover -s local-monitor -p 'test_*.py'
 node --check monitor-ui.js
 ```
+
+## Dated accounting\n\n`/api/accounting` requires the same local login. Whitelisted Octopus cost sensor\nattributes supply start/end, measured kWh and applicable GBP/kWh rates. Invalid,\ngapped, duplicated or inconsistent batches are rejected. Intervals are stored once\nby direction and start time; corrected provider records replace the same interval.\nThe provider standing charge is separated from energy costs, never added twice.\nNo Charge Pack credits are inferred. Provider reporting periods are displayed\nwith their actual timestamps; the calendar retains Europe/London 23:30 boundaries\nand needs adjacent source days. Historical HA recorder backfill is not implemented.\nA late or missing provider batch therefore leaves gaps visible. Missing EV, battery\nsource costs, opening inventory and losses keep savings and payback unavailable.\n\nUpdate an existing installation with `git -C "$HOME/fox-optimiser" pull --ff-only`,\nthen `sudo docker restart fox-optimiser-monitor`. Configuration and stored readings\nremain outside the code directory. New tables are created without deleting snapshots.\n
