@@ -14,6 +14,7 @@ import accounting
 import financial_adapter
 import energy_estimates
 import foxcloud_report
+import foxcloud_sample_report
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -138,6 +139,9 @@ class Monitor:
                     self.diagnostics_time=now
         history['finance']=financial_adapter.report(history,now)
         history['foxcloud']=foxcloud_report.report(history,now)
+        history['foxcloudSamples']=foxcloud_sample_report.report(history)
+        # Only daily aggregate diagnostics leave the local database.
+        history.pop('foxcloudSampleDays',None)
         history['counterDiagnostics']=self.diagnostics
         return history
 

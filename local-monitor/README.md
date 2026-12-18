@@ -302,3 +302,38 @@ solar. Charge minus discharge includes change in stored energy; it is NOT
 a verified conversion loss. Battery origin of exports, physical EV
 allocation, tariff-aligned storage cost and verified savings still require
 additional evidence. No daily report is promoted to those quantities.
+
+
+### Timestamped inverter samples and estimated diagnostics
+
+The optional FoxCloud sync now also calls the fixed read-only
+`/op/v0/device/history/query` endpoint for timestamped power and state-of-charge
+samples. Full sync works newest-first back to installation (one request per
+civil day, splitting a 25-hour DST day, with short pacing). The timer revisits
+only the last three completed days. Three consecutive unavailable dates stop
+the sample retrieval; a full sync can be rerun. The protocol and response shape
+are independently described by the public
+[FoxESS-Cloud history client](https://github.com/TonyM1958/FoxESS-Cloud/blob/main/src/foxesscloud/openapi.py).
+Only explicitly selected metrics are requested, using existing local credentials.
+No arbitrary query, settings endpoint, authentication material in logs, or
+battery controls. Raw timestamped samples are retained locally; only diagnostic
+daily aggregates are provided to the authenticated dashboard.
+
+Timestamps with offsets are converted to UTC. Naive plant times assume UK
+local time; the ambiguous/repeated and nonexistent DST hour is rejected
+rather than silently guessing. No gap longer than 450 seconds is bridged;
+power integration uses trapezoids between adjacent valid samples. Sampled
+daily energy subtotals require 95% temporal coverage per channel. Reported
+daily energy and estimated sample integrals are separate. Meter 2 power
+remains signed and is not assigned to solar automatically.
+
+A nominal 10 kWh capacity is used ONLY to estimate the difference between
+reported charge minus discharge and the change in stored energy from SoC
+samples within ten minutes of each civil-day boundary. This is an approximate,
+possibly signed imbalance, not verified conversion loss. The actual usable
+capacity and meter boundaries are not established. The dashboard also
+displays actual total meter export/revenue on half-hours with at least 95%
+observed battery-discharge sample coverage and at least 0.02 kWh estimated
+discharge; it is an overlap diagnostic, not evidence that the export came
+from the battery or incremental profit. Do not add this revenue to the
+existing actual export ledger or put it in payback.

@@ -1,6 +1,7 @@
 """Dated Octopus meter records. No inferred device splits or battery savings."""
 from datetime import datetime
 import math
+import json
 
 
 def number(value):
@@ -57,6 +58,9 @@ def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS kraken_import_estimates (start REAL PRIMARY KEY,end REAL,energy REAL,home_low_kwh REAL,home_low_gbp REAL,home_standard_kwh REAL,home_standard_gbp REAL,ev_low_kwh REAL,ev_low_gbp REAL,ev_standard_kwh REAL,ev_standard_gbp REAL,standing_gbp REAL,retrieved_at REAL)')
     db.execute('CREATE TABLE IF NOT EXISTS kraken_reward_credits (id TEXT PRIMARY KEY,day TEXT NOT NULL,pence INTEGER NOT NULL,active INTEGER NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS bill_periods (id TEXT PRIMARY KEY,start_day TEXT NOT NULL,end_day TEXT NOT NULL,import_kwh REAL NOT NULL,import_gbp REAL NOT NULL,export_kwh REAL NOT NULL,export_gbp REAL NOT NULL,standing_gbp REAL NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS foxcloud_samples (time REAL NOT NULL,metric TEXT NOT NULL,value REAL NOT NULL,quality TEXT NOT NULL,retrieved_at REAL NOT NULL,PRIMARY KEY(metric,time))')
+    db.execute('CREATE INDEX IF NOT EXISTS foxcloud_samples_time ON foxcloud_samples(time)')
+    db.execute('CREATE TABLE IF NOT EXISTS foxcloud_sample_days (day TEXT PRIMARY KEY,summary TEXT NOT NULL,retrieved_at REAL NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS foxcloud_daily (day TEXT NOT NULL,metric TEXT NOT NULL,kwh REAL NOT NULL,retrieved_at REAL NOT NULL,PRIMARY KEY(day,metric))')
     db.execute('CREATE TABLE IF NOT EXISTS octopus_sync_status (id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL,mode TEXT NOT NULL,last_attempt REAL NOT NULL,last_success REAL,last_failure REAL)')
     db.execute('CREATE TABLE IF NOT EXISTS historical_export_rates (start REAL, end REAL, rate REAL, PRIMARY KEY(start,end))')
@@ -144,9 +148,10 @@ def read(db):
                               retrievedAt=retrieved))
     statements=[dict(startDay=a,endDay=b,importKwh=ik,importGbp=ic,exportKwh=ek,exportGbp=ec,standingGbp=sc)
                 for a,b,ik,ic,ek,ec,sc in db.execute('SELECT start_day,end_day,import_kwh,import_gbp,export_kwh,export_gbp,standing_gbp FROM bill_periods ORDER BY start_day')]
+    sampled=[dict(day=d,summary=json.loads(s),retrievedAt=t) for d,s,t in db.execute('SELECT day,summary,retrieved_at FROM foxcloud_sample_days ORDER BY day')]
     foxcloud=[dict(day=d,metric=m,kwh=v,retrievedAt=t) for d,m,v,t in db.execute('SELECT day,metric,kwh,retrieved_at FROM foxcloud_daily ORDER BY day,metric')]
     sync=db.execute('SELECT state,mode,last_attempt,last_success,last_failure FROM octopus_sync_status WHERE id=1').fetchone()
     sync_status=dict(zip(('state','mode','lastAttempt','lastSuccess','lastFailure'),sync)) if sync else None
     return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill,syncStatus=sync_status,
                 standingCharges=standing_charges,billCredits=credits,supplierEstimates=estimates,
-                billPeriods=statements,creditConflicts=credit_conflicts,foxcloudDaily=foxcloud)
+                billPeriods=statements,creditConflicts=credit_conflicts,foxcloudDaily=foxcloud,foxcloudSampleDays=sampled)
