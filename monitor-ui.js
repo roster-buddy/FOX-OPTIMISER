@@ -165,7 +165,7 @@
           const values=document.createElement('div');values.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';section.append(values);
           for(const [title,value,note] of [
             ['Conditional estimated benefit',fmt(scenario.netGbp),'Not verified battery savings'],
-            ['Assumed household import avoided',fmt(scenario.houseAvoidedGbp),kwh(scenario.assumedHouseKwh)+' · EV-billed intervals excluded'],
+            ['Assumed household import avoided',fmt(scenario.houseAvoidedGbp),kwh(scenario.assumedHouseKwh)+' · EV-billed or observed charging excluded'],
             ['Attributed battery export receipts',fmt(scenario.attributedExportGbp),kwh(scenario.attributedExportKwh)+' · conditional origin'],
             ['Grid charging cost',fmt(scenario.gridChargeCostGbp),kwh(scenario.gridChargeKwh)],
             ['Foregone solar export value',fmt(scenario.solarOpportunityGbp),kwh(scenario.otherChargeKwh)+' · assumed exportable'],
@@ -175,7 +175,7 @@
             const tile=document.createElement('div');tile.style.cssText='background:#40372b;padding:12px;border-radius:9px;overflow-wrap:anywhere';values.append(tile);
             paragraph(tile,title,'small');const amount=paragraph(tile,value,'strong');amount.style.cssText='display:block;font-size:1.3rem;margin:5px 0';paragraph(tile,note,'small');
           }
-          paragraph(section,'Excluded from household benefit: '+kwh(scenario.evExcludedKwh)+' of estimated discharge in EV-billed intervals. Physical EV exclusion is not verified. '+scenario.assumedRateIntervals+' matched intervals used the assumed clock-band Home price.');
+          paragraph(section,'Excluded from household benefit: '+kwh(scenario.evExcludedKwh)+' of estimated discharge in EV-billed or observed charging intervals. Physical EV exclusion is not verified. '+scenario.assumedRateIntervals+' matched intervals used an assumed tariff band or a dated rate without interval confirmation.');
           const detail=document.createElement('details');section.append(detail);
           paragraph(detail,'Daily estimated battery benefit','summary');
           const wrap=document.createElement('div');wrap.style.overflowX='auto';detail.append(wrap);
