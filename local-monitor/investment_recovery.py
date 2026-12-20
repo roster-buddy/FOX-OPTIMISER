@@ -4,25 +4,26 @@ Account for the actual metered export once, avoided peak-price household energy,
 and estimated cost of grid energy entering the battery. Keep actual bill and
 strict verified battery-only ledgers independent. No device write operations.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 import math
-import json
 
 import financial_adapter as finance
 from battery_demo import rate_weights, home_rate
-from foxcloud_samples import integrate, uk_offset
+from foxcloud_samples import integrate
+from tariff_policy import regular_cheap, avoidance_rate, observed_charging_slots, observed_ev_slots
 
 TARGET = 4800
 QUALITY = 'estimated_system_recovery'
 MIN_COVERAGE = .95
 FIELDS = ('batteryHouseKwh', 'solarHouseKwh', 'gridChargeKwh', 'batteryExportKwh',
           'otherExportKwh', 'evExcludedKwh', 'batteryHouseGrossGbp', 'solarHouseGrossGbp',
-          'gridChargeCostGbp', 'batteryExportGbp', 'otherExportGbp', 'exportGbp', 'recoveryGbp')
+          'gridChargeCostGbp', 'batteryExportGbp', 'otherExportGbp', 'exportGbp', 'recoveryGbp',
+          'batteryHousePeakKwh', 'batteryHouseCheapKwh', 'batteryHousePeakGbp', 'batteryHouseCheapGbp')
 ASSUMPTIONS = [
     'Combined solar and battery investment recovery, not a verified battery-only return or actual bill.',
-    'Household battery energy avoided uses observed historical Home billing rates. With zero Home imports, the regular cheap window uses its dated low rate; outside that window the low rate is a conservative benchmark unless the tariff is known. Charging uses observed Home import costs.',
+    'Household battery energy avoided uses the dated Home low rate from 23:30 to 05:30 London time and the dated standard rate otherwise, unless dated Ohme observations identify active dynamic/smart charging. Max Charge never grants an extra cheap half-hour. Unconfirmed daytime peak assumptions are labelled; missing band prices are not replaced by the other band. Charging debits still use observed Home import costs.',
     'FoxCloud power samples are treated as AC-equivalent estimates. Charging up to Home-billed meter import is allocated to grid charging; metered export up to discharge is attributed to battery first. Remaining export is counted once as other (typically solar) export.',
-    'Supplier EV-billed intervals or intervals with observed Ohme power receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
+    'Supplier EV-billed intervals or intervals with observed Ohme charging receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
     'Known Charge Pack rewards are added once on their provider posting date, including dates with missing energy data. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
@@ -36,41 +37,7 @@ def covered(sample):
             sample[1] >= 1800 * MIN_COVERAGE)
 
 
-def avoidance_rate(slot, estimate, rates):
-    if estimate['homeLowKwh'] + estimate['homeStandardKwh'] > 0:
-        return home_rate(slot,estimate,rates)[0], True
-    day=finance.london_date(slot).isoformat()
-    seconds=(slot+uk_offset(slot))%86400
-    # Known regular cheap period; extra daytime smart eligibility is unknown
-    # if the supplier had no household import to price.
-    return rates.get((day,'Low')), seconds>=23*3600+1800 or seconds<5*3600+1800
-
-
-def observed_ev_slots(db):
-    # Positive recent charger power is evidence of EV load, not proof of
-    # absence from zero/missing/stale readings. Preserve all device settings.
-    result=set()
-    if not db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='snapshots'").fetchone():
-        return result
-    for t,payload in db.execute('SELECT time,payload FROM snapshots'):
-        try:
-            data=json.loads(payload)
-            r=data['readings']['ev_power']
-            v=float(r['value'])
-            scale={'w':.001,'kw':1}.get(str(r.get('unit')).lower())
-            stamp=r.get('last_reported') or r.get('last_updated')
-            reported=datetime.fromisoformat(stamp.replace('Z','+00:00'))
-            if reported.tzinfo is None:
-                continue
-            at=reported.timestamp()
-            if data.get('connected') and scale is not None and math.isfinite(v) and v*scale>.05 and 0<=t-at<=1200:
-                result.add(int(t//1800)*1800)
-        except (KeyError,TypeError,ValueError,OverflowError,AttributeError):
-            continue
-    return result
-
-
-def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, estimate, rates, ev_observed=False):
+def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, estimate, rates, ev_observed=False, smart_observed=False, max_observed=False):
     if not covered(charge) or not covered(discharge):
         return None
     if any(row is None or row['end'] != (slot+1800)*1000
@@ -87,10 +54,12 @@ def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, est
     grid_charge = min(c, home_import)
     from_battery = min(d, exp)
     battery_site = d-from_battery
-    ev_active = ev > 0 or ev_observed
+    smart_observed = smart_observed and not max_observed
+    ev_active = ev > 0 or ev_observed or smart_observed
     house = 0.0 if ev_active else battery_site
     other_export = exp-from_battery
-    rate, rate_confirmed = avoidance_rate(slot,estimate,rates)
+    rate, rate_confirmed = avoidance_rate(slot,estimate,rates,smart_observed)
+    cheap=regular_cheap(slot) or smart_observed
     cost_rate, _ = home_rate(slot, estimate, rates)
     # Home-rate estimates are available for a positive Home import.
     if grid_charge > 0 and (cost_rate is None or not math.isfinite(cost_rate)):
@@ -124,7 +93,13 @@ def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, est
                 gridChargeCostGbp=cost, batteryExportGbp=battery_revenue,
                 otherExportGbp=revenue-battery_revenue, exportGbp=revenue,
                 recoveryGbp=house_value+revenue-cost,
+                batteryHousePeakKwh=0.0 if cheap else house,
+                batteryHouseCheapKwh=house if cheap else 0.0,
+                batteryHousePeakGbp=0.0 if cheap else house_value,
+                batteryHouseCheapGbp=house_value if cheap else 0.0,
                 solarKnown=solar_known, evBilled=ev>0,evObserved=ev_observed,
+                regularCheap=regular_cheap(slot),smartCheap=smart_observed and not regular_cheap(slot),
+                peakTariff=not cheap,maxObserved=max_observed,
                 rateUncertain=house>0 and not (rate_confirmed and rate_available),
                 rateMissing=house>0 and not rate_available)
 
@@ -143,10 +118,14 @@ def aggregate(days):
                 expectedIntervals=sum(d['expectedIntervals'] for d in days),
                 matchedIntervals=sum(d['matchedIntervals'] for d in used),
                 solarKnownIntervals=sum(d['solarKnownIntervals'] for d in used),
+                regularCheapIntervals=sum(d['regularCheapIntervals'] for d in used),
+                smartCheapIntervals=sum(d['smartCheapIntervals'] for d in used),
+                peakTariffIntervals=sum(d['peakTariffIntervals'] for d in used),
+                maxChargeIntervals=sum(d['maxChargeIntervals'] for d in used),
                 **{k: sum(d[k] for d in used) if used else None for k in FIELDS})
 
 
-def report(db, history, now):
+def report(db, history, now, ohme_evidence=None):
     last = finance.london_date(now)
     if finance.boundary(last)>now:
         last -= timedelta(days=1)
@@ -163,7 +142,7 @@ def report(db, history, now):
             points = db.execute('SELECT time,value FROM foxcloud_samples WHERE metric=? AND time>=? AND time<? ORDER BY time',
                                 (metric,start-450,end+450)).fetchall()
             _, _, windows[metric] = integrate(points,start,end,slots=True)
-        ev_slots=observed_ev_slots(db)
+        ev_slots,smart_slots,max_slots=observed_charging_slots(db) if ohme_evidence is None else ohme_evidence
         estimates = finance.index(history.get('supplierEstimates',[]))
         rates = rate_weights(estimates)
         incoming = finance.index(history['streams']['gridImport'])
@@ -192,7 +171,7 @@ def report(db, history, now):
                 if m is not None and m[0]<=0 and m[1]>=1800*MIN_COVERAGE:
                     solar=[-m[0],m[1]]
                 result = slot_value(t,windows['charge'].get(t),windows['discharge'].get(t),solar,windows['load'].get(t),
-                                    incoming.get(t),out,price,estimates.get(t),rates,t in ev_slots)
+                                    incoming.get(t),out,price,estimates.get(t),rates,t in ev_slots,t in smart_slots,t in max_slots)
                 if result is not None:
                     rows.append(result)
             expected = (hi-lo)//1800
@@ -212,6 +191,10 @@ def report(db, history, now):
                              rewardCount=len(reward_lines),chargePackRewardGbp=reward,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
                              solarKnownIntervals=solar_known,evBilledIntervals=sum(r['evBilled'] for r in rows),
                              evObservedIntervals=sum(r['evObserved'] for r in rows),
+                             regularCheapIntervals=sum(r['regularCheap'] for r in rows),
+                             smartCheapIntervals=sum(r['smartCheap'] for r in rows),
+                             peakTariffIntervals=sum(r['peakTariff'] for r in rows),
+                             maxChargeIntervals=sum(r['maxObserved'] for r in rows),
                              complete=len(rows)==expected and len(export_values)==expected and uncertain==0,
                              **totals))
             day += timedelta(days=1)

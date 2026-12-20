@@ -49,11 +49,12 @@ function render(){
  refs.recoveryTitle.textContent=Number.isFinite(recovery?.recoveryGbp)?'Estimated recovery · '+cash(recovery.recoveryGbp):'Investment recovery · awaiting readings';
  refs.recoveryDetail.textContent=recovery?
   'Battery to household '+recovery.batteryHouseKwh.toFixed(2)+' kWh · tariff cost avoided '+cash(recovery.batteryHouseGrossGbp)+
+  (Number.isFinite(recovery.batteryHousePeakKwh)&&Number.isFinite(recovery.batteryHouseCheapKwh)?' (peak '+recovery.batteryHousePeakKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHousePeakGbp)+'; cheap '+recovery.batteryHouseCheapKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHouseCheapGbp)+')':'')+
   ' · Separate direct solar to household (not in recovery) '+cash(recovery.solarHouseGrossGbp)+
   ' · Total metered export '+cash(recovery.exportGbp)+
   ' · Recorded Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+
   ' · Less estimated grid charging '+recovery.gridChargeKwh.toFixed(2)+' kWh / '+cash(recovery.gridChargeCostGbp)+
-  ' · '+recovery.matchedIntervals+'/'+recovery.expectedIntervals+' matched battery half-hours; '+(recovery.exportIntervals??recovery.matchedIntervals)+' priced export intervals; '+(recovery.uncertainRateIntervals??0)+' tariff-uncertain intervals. EV-billed or observed charging household benefit excluded.':
+  ' · '+recovery.matchedIntervals+'/'+recovery.expectedIntervals+' matched battery half-hours; '+(recovery.exportIntervals??recovery.matchedIntervals)+' priced export intervals; '+(recovery.uncertainRateIntervals??0)+' unconfirmed or missing tariff intervals; '+(recovery.smartCheapIntervals??0)+' Ohme-confirmed extra cheap half-hours. EV-billed or observed charging household benefit excluded.':
   'No matched battery, meter and tariff data. Actual electricity costs below remain separate.';
  const readable=value=>value==='—'?'Awaiting readings':value;
  refs.imported.textContent=readable(data.imported);

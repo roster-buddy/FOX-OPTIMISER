@@ -9,6 +9,7 @@ import math
 
 import financial_adapter as finance
 from foxcloud_samples import integrate, uk_offset
+from tariff_policy import avoidance_rate, observed_charging_slots, regular_cheap
 
 MIN_COVERAGE = 0.95
 FIELDS = ('chargeKwh', 'dischargeKwh', 'gridChargeKwh', 'otherChargeKwh',
@@ -19,8 +20,8 @@ ASSUMPTIONS = (
     'FoxCloud estimated charge/discharge treated as AC-equivalent; electrical measurement boundaries are unverified.',
     'Charging up to measured grid import is valued at the Home rate; remaining charge is assumed otherwise exportable at the contemporaneous export rate.',
     'Discharge up to metered export is allocated to battery export first; remaining discharge is assumed to offset site imports. Concurrent solar export cannot be separated.',
-    'No household avoided-import benefit is counted in intervals with any supplier EV-billed energy. Other intervals assume remaining discharge serves the house; physical EV exclusion is not verified.',
-    'Use the interval weighted Home rate where observed; otherwise use that civil day’s observed Home low/standard rates with the assumed 23:30–05:30 low window. Dynamic charging adjustments may differ.',
+    'No household avoided-import benefit is counted in intervals with supplier EV-billed energy or observed Ohme charging. Other intervals assume remaining discharge serves the house; physical EV exclusion is not verified.',
+    'Household avoided cost uses low rates only 23:30–05:30 or a dated active Ohme Smart charging half-hour; otherwise use the dated standard rate. Actual charging cost uses the observed weighted Home rate.',
     'Costs are charged when energy enters storage and benefits when discharged; no opening/closing inventory valuation, wear, export feasibility or forced-export counterfactual is established.',
     'Only matched intervals are totalled, including negative results; gaps can omit costs or benefits. Charge Pack rewards and standing charges stay in the separate actual bill ledger.',
 )
@@ -51,7 +52,7 @@ def home_rate(slot, estimate, rates):
     return value, 'assumed_clock_band'
 
 
-def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates):
+def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates, ev_observed=False, smart_observed=False):
     """One matched interval, with explicit allocation and no double-counted cash."""
     if any(x is None for x in (c, d, incoming, outgoing, price, estimate)):
         return None, 'missing'
@@ -66,14 +67,15 @@ def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates):
     exported = min(discharge, outgoing['value'])
     site = discharge-exported
     ev_billed = estimate['evLowKwh']+estimate['evStandardKwh'] > 0
-    house = 0.0 if ev_billed else site
-    rate, source = home_rate(slot, estimate, rates)
+    house = 0.0 if ev_billed or ev_observed or smart_observed else site
+    cost_rate, source = home_rate(slot, estimate, rates)
+    rate, confirmed = avoidance_rate(slot, estimate, rates, smart_observed)
     export_rate = price['pence']/100
-    if (grid_charge > 0 or house > 0) and (rate is None or not math.isfinite(rate)):
+    if (grid_charge > 0 and (cost_rate is None or not math.isfinite(cost_rate))) or (house > 0 and (rate is None or not math.isfinite(rate))):
         return None, 'home_rate_missing'
     if not math.isfinite(export_rate):
         return None, 'missing'
-    purchase = grid_charge*rate if grid_charge else 0.0
+    purchase = grid_charge*cost_rate if grid_charge else 0.0
     avoided = house*rate if house else 0.0
     opportunity = other_charge*export_rate
     revenue = exported*export_rate
@@ -85,7 +87,7 @@ def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates):
                 houseAvoidedGbp=avoided, attributedExportGbp=revenue,
                 exportUpliftGbp=exported*(export_rate-finance.BASELINE_GBP),
                 netGbp=export_only_net+avoided, netWithoutHouseGbp=export_only_net,
-                assumedRate=source=='assumed_clock_band' and (grid_charge>0 or house>0)), None
+                assumedRate=(source=='assumed_clock_band' and grid_charge>0) or (house>0 and (not confirmed or estimate['homeLowKwh' if regular_cheap(slot) or smart_observed else 'homeStandardKwh']==0))), None
 
 
 def aggregate(days):
@@ -101,7 +103,7 @@ def aggregate(days):
                 **{key: sum(d[key] for d in used) if used else None for key in FIELDS})
 
 
-def report(db, history):
+def report(db, history, ohme_evidence=None):
     # Read raw retained samples, not a second API call. Integrate across adjacent
     # dates so a normal midnight sample boundary does not create artificial gaps.
     sample_days = history.get('foxcloudSampleDays', [])
@@ -117,6 +119,7 @@ def report(db, history):
             _, _, windows[metric] = integrate(points,start,end,slots=True)
         estimates = finance.index(history.get('supplierEstimates', []))
         rates = rate_weights(estimates)
+        ev_slots,smart_slots,_=observed_charging_slots(db) if ohme_evidence is None else ohme_evidence
         incoming = finance.index(history['streams']['gridImport'])
         outgoing = finance.index(history['streams']['gridExport'])
         prices = finance.index(history['tariffs']['export'])
@@ -128,7 +131,7 @@ def report(db, history):
             for slot in range(lo, hi, 1800):
                 result, reason = slot_value(slot, windows['charge'].get(slot), windows['discharge'].get(slot),
                                             incoming.get(slot), outgoing.get(slot), prices.get(slot),
-                                            estimates.get(slot), rates)
+                                            estimates.get(slot), rates, slot in ev_slots, slot in smart_slots)
                 if result is None:
                     rejected[reason] += 1
                 else:

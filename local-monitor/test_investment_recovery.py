@@ -14,7 +14,7 @@ class RecoveryTests(unittest.TestCase):
         self.start=finance.civil_start(self.day)+12*3600
         self.rates={(str(self.day),'Standard'):.2219,(str(self.day),'Low'):.033}
 
-    def slot(self,c=0,d=0,pv=0,load=0,imp=0,exp=0,ev=0,low=None,price=12,rates=None,seconds=1800,ev_observed=False):
+    def slot(self,c=0,d=0,pv=0,load=0,imp=0,exp=0,ev=0,low=None,price=12,rates=None,seconds=1800,ev_observed=False,smart=False,maximum=False):
         t=self.start
         row=lambda v:dict(start=t*1000,end=(t+1800)*1000,value=v)
         sample=lambda v:[v,seconds] if v is not None else None
@@ -25,7 +25,7 @@ class RecoveryTests(unittest.TestCase):
                                    dict(end=(t+1800)*1000,homeLowKwh=low,homeStandardKwh=home-low,
                                         homeLowGbp=low*.033,homeStandardGbp=(home-low)*.2219,
                                         evLowKwh=ev,evStandardKwh=0),
-                                   self.rates if rates is None else rates, ev_observed)
+                                   self.rates if rates is None else rates, ev_observed, smart, maximum)
 
     def test_bens_example_and_losses(self):
         charged=self.slot(c=5,imp=5,low=5)
@@ -40,7 +40,7 @@ class RecoveryTests(unittest.TestCase):
         r=self.slot(d=3,pv=2,load=2,exp=3)
         self.assertAlmostEqual(r['exportGbp'],.36)
         self.assertAlmostEqual(r['batteryExportGbp'],.36)
-        self.assertAlmostEqual(r['solarHouseGrossGbp'],.066)
+        self.assertAlmostEqual(r['solarHouseGrossGbp'],.4438)
         self.assertAlmostEqual(r['recoveryGbp'],.36)
         r=self.slot(d=1,pv=3,load=1,exp=3)
         self.assertAlmostEqual(r['batteryExportGbp']+r['otherExportGbp'],.36)
@@ -57,16 +57,75 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.slot(d=1,load=1,seconds=1600))
         r=self.slot(d=1,load=2,pv=0)
         self.assertFalse(r['solarKnown'])
-        self.assertAlmostEqual(r['batteryHouseGrossGbp'],.033)
+        self.assertAlmostEqual(r['batteryHouseGrossGbp'],.2219)
         self.assertTrue(r['rateUncertain'])
 
-    def test_smart_house_tariff_and_observed_ev(self):
+    def test_daytime_peak_even_if_supplier_home_low_without_ohme(self):
+        r=self.slot(d=4.42,load=4.42)
+        self.assertAlmostEqual(r['batteryHouseGrossGbp'],.980798)
+        self.assertEqual(r['batteryHousePeakKwh'],4.42)
+        self.assertEqual(r['batteryHouseCheapKwh'],0)
+        self.assertTrue(r['rateUncertain'])
         r=self.slot(d=5,load=5.2,imp=.2,low=.2)
-        self.assertAlmostEqual(r['batteryHouseGrossGbp'],.165)
-        self.assertFalse(r['rateUncertain'])
-        r=self.slot(d=5,load=5.2,imp=.2,low=.2,ev_observed=True)
+        self.assertAlmostEqual(r['batteryHouseGrossGbp'],1.1095)
+        self.assertTrue(r['rateUncertain'])
+        # Charging price is actual supplier cost, not the avoided-price rule.
+        cost=self.slot(c=5,imp=5,low=5)
+        self.assertAlmostEqual(cost['gridChargeCostGbp'],.165)
+
+    def test_smart_house_tariff_and_observed_ev(self):
+        r=self.slot(d=5,load=5.2,imp=.2,low=.2,ev_observed=True,smart=True)
+        self.assertTrue(r['smartCheap'])
         self.assertEqual(r['batteryHouseGrossGbp'],0)
         self.assertTrue(r['evObserved'])
+        r=self.slot(d=5,load=5.2,imp=.2,low=.2,ev_observed=True,smart=True,maximum=True)
+        self.assertTrue(r['peakTariff'])
+        self.assertFalse(r['smartCheap'])
+        self.assertEqual(r['batteryHouseGrossGbp'],0)
+
+    def test_clock_boundaries_dst_and_missing_band(self):
+        for day in (date(2026,10,17),date(2026,10,25),date(2026,11,3)):
+            for local in ('05:00','05:30','23:00','23:30'):
+                stamp=datetime.fromisoformat(str(day)+'T'+local+':00')
+                offset=1 if day<date(2026,10,25) else 0
+                t=stamp.replace(tzinfo=timezone(timedelta(hours=offset))).timestamp()
+                self.assertEqual(recovery.regular_cheap(t),local in ('05:00','23:30'))
+        self.start=finance.civil_start(self.day)+5*3600
+        r=self.slot(d=2,load=2)
+        self.assertAlmostEqual(r['batteryHouseGrossGbp'],.066)
+        self.assertEqual(r['batteryHouseCheapKwh'],2)
+        self.start+=1800
+        r=self.slot(d=2,load=2,rates={(str(self.day),'Low'):.033})
+        self.assertTrue(r['rateMissing'])
+        self.assertEqual(r['batteryHouseGrossGbp'],0)
+
+    def test_observed_smart_requires_active_fresh_explicit_mode_and_max_overrides(self):
+        t=self.start
+        with sqlite3.connect(':memory:') as db:
+            db.execute('CREATE TABLE snapshots (time REAL PRIMARY KEY, payload TEXT)')
+            def record(at,mode,power=7,mode_age=0,power_age=0,status=None):
+                def reading(value,age,unit=None):
+                    return dict(value=value,unit=unit,last_reported=datetime.fromtimestamp(at-age,timezone.utc).isoformat())
+                readings={'ev_power':reading(power,power_age,'kW'),'ev_charge_mode':reading(mode,mode_age),
+                          'ev_charge_slots':reading('12:00-14:00',0)}
+                if status is not None:
+                    readings['ev_status']=reading(status,0)
+                db.execute('INSERT INTO snapshots VALUES (?,?)',(at,json.dumps(dict(connected=True,readings=readings))))
+            record(t+5,'Dynamic Charging')
+            record(t+1805,'Max Charge')
+            record(t+3605,'unknown')
+            record(t+5405,'Dynamic Charging',power=0)
+            record(t+7205,'Dynamic Charging',mode_age=1201)
+            record(t+9005,'Dynamic Charging',power_age=10) # previous half-hour, no current evidence
+            record(t+10805,'Smart Charging',power=0,status='charging')
+            record(t+10860,'Max Charge',power=0)
+            record(t+12605,'smart_charging',power=0,status='charging')
+            active,smart,max_slots=recovery.observed_charging_slots(db)
+            self.assertEqual(smart,{t,t+12600})
+            self.assertEqual(max_slots,{t+1800,t+10800})
+            self.assertIn(t+3600,active)
+            self.assertNotIn(t+5400,active)
+            self.assertNotIn(t+9000,active)
 
     def test_historical_ohme_positive_evidence(self):
         t=self.start
@@ -105,6 +164,10 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(day['meterImportIntervals'],1)
             self.assertEqual(day['meterExportIntervals'],2)
             self.assertEqual(day['supplierIntervals'],1)
+            self.assertAlmostEqual(day['batteryHousePeakKwh'],1)
+            self.assertEqual(day['batteryHouseCheapKwh'],0)
+            self.assertEqual(day['peakTariffIntervals'],1)
+            self.assertAlmostEqual(day['batteryHousePeakGbp'],.2219)
             self.assertFalse(day['complete'])
             self.assertAlmostEqual(day['recoveryGbp'],.2819)
             self.assertAlmostEqual(out['lifetime']['recoveryGbp'],.2819)

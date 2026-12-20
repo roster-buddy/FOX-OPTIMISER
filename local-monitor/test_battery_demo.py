@@ -57,6 +57,14 @@ class DemoTests(unittest.TestCase):
         self.assertAlmostEqual(r['netGbp'],-.10)
         self.assertAlmostEqual(r['exportUpliftGbp'],-.22)
 
+    def test_daytime_house_avoidance_ignores_unconfirmed_low_rate(self):
+        self.start+=12*3600
+        r,why=self.slot(1,2,1,0,estimate(self.start),weights={('2026-11-02','Standard'):.24,('2026-11-02','Low'):.07})
+        self.assertIsNone(why)
+        self.assertAlmostEqual(r['houseAvoidedGbp'],.48)
+        self.assertAlmostEqual(r['gridChargeCostGbp'],.07)
+        self.assertTrue(r['assumedRate'])
+
     def test_database_history_stays_unchanged_and_match_absolute_time(self):
         t=self.start
         day='2026-11-02'

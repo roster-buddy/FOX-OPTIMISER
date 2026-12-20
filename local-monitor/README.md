@@ -357,11 +357,7 @@ battery export and the remainder to site-load offset. This cannot establish
 physical solar origin, concurrent solar export, actual conversion loss,
 or forced-export incremental profit. Any supplier EV-billed interval is
 excluded from household benefit, but absence of an EV billing category
-does not prove absence of physical EV charging. Home valuation uses the
-interval's weighted Home billing rate if available; otherwise the same
-civil day's observed Home tariff for the assumed 23:30–05:30 low window
-and standard hours. This fallback is counted explicitly and is not a
-verified historical marginal rate.
+does not prove absence of physical EV charging. Household avoided cost uses the dated low tariff only during 23:30–05:30 London time or active Ohme Smart charging; otherwise use the dated standard tariff. Actual charging costs use the observed weighted Home rate. Unconfirmed assumptions are labelled.
 
 Net = conditional household import avoided + attributed export receipts
 − grid charge cost − assumed solar export opportunity. All four components
@@ -391,10 +387,7 @@ energy charged to the battery. Direct solar-to-house is kept separate.
 Buying 5 kWh at 3.3p/kWh and discharging 5 kWh to the house against
 22.19p/kWh gives £0.9445 before export and additional charging losses.
 
-Historical positive Home import uses the observed Home billing rate;
-with zero Home import the dated low rate is used as a conservative
-benchmark and outside the regular cheap window marked tariff uncertain.
-No daytime smart tariff is inferred from an undated Ohme schedule.
+Household avoided cost uses the dated Home low tariff only from 23:30–05:30 London time or an active, dated Ohme Dynamic/Smart charging half-hour. Otherwise use the dated standard tariff, even when Home import is zero. Max Charge never grants additional cheap periods. Fresh active charger power/status and fresh explicit mode are required; undated schedules, plug-in, unknown mode and stale observations cannot create cheap periods. Conflicting observed Max Charge takes precedence. Unconfirmed historical daytime peak assumptions and missing selected-band prices are labelled. Actual grid charging costs continue to use observed supplier Home costs. The daily breakdown splits household battery energy and avoided cost by peak/cheap band.
 Any supplier EV-billed or positively observed charger-power half-hour
 is excluded from household benefit. Missing/stale Ohme records cannot
 prove EV absence. Grid charging is allocated up to Home-billed import.
