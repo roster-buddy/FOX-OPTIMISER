@@ -385,24 +385,37 @@ accounting day (including DST), from 5 October 2026. The calendar, day
 breakdown and tracker consume the same daily records; the actual meter
 cash ledger and older, strict verified battery-only ledger remain separate.
 
-Recovery = estimated battery-to-house and reconciled direct solar-to-house
-energy at observed dated Home Standard prices + metered export receipts
-− estimated grid energy charged to the battery at observed Home import
-prices. The example of buying 5 kWh for 3.3p/kWh and discharging 5 kWh
-to the house against 22.19p/kWh yields £0.9445 before additional export.
+Recovery = estimated battery-to-house energy at applicable Home import
+prices + all priced Octopus meter export receipts − estimated cost of grid
+energy charged to the battery. Direct solar-to-house is kept separate.
+Buying 5 kWh at 3.3p/kWh and discharging 5 kWh to the house against
+22.19p/kWh gives £0.9445 before export and additional charging losses.
 
-Grid charging is allocated up to Home-billed grid imports; all metered
-export is counted once on matched intervals. Battery export is allocated
-up to measured export, with the remainder labelled other export (typically
-solar). This attribution is conditional, especially in simultaneous PV
-and battery discharge. The charge amount is valued at entry, capturing
-acquired energy including losses over time; opening and closing inventory
-and exact conversion losses remain unverified. EV-billed intervals receive
-no household benefit, but physical EV exclusion is not proven. Direct PV
-household energy needs approximate independent sampled PV/load/meter
-balance; otherwise that contribution is omitted. Missing prices/intervals
-are never zero-filled; partial estimates have explicit coverage and can
-omit both credits and debits. Charge Pack rewards and standing charges
-stay in the actual-bill ledger. There is no extrapolation to missing days
-or break-even forecast until estimates are validated. No new API requests,
-device control, database writes or configuration changes are made.
+Historical positive Home import uses the observed Home billing rate;
+with zero Home import the dated low rate is used as a conservative
+benchmark and outside the regular cheap window marked tariff uncertain.
+No daytime smart tariff is inferred from an undated Ohme schedule.
+Any supplier EV-billed or positively observed charger-power half-hour
+is excluded from household benefit. Missing/stale Ohme records cannot
+prove EV absence. Grid charging is allocated up to Home-billed import.
+Export is independently counted once from Octopus, including export-only
+intervals. Battery versus other export attribution is an estimate, not
+required for the total. External negative meter 2 is a candidate for
+third-party solar only when sample energy approximately reconciles.
+Partial periods can omit charging costs or benefits; report coverage
+and do not extrapolate. Charge Pack and standing charges remain in the
+actual bill ledger. Opening and closing inventory and physical losses
+are not verified. No verified payback forecast.
+
+### Ohme live simulation guard
+
+The existing Home Assistant read-only snapshot now includes charger
+status and charge mode. Unavailable states are not guessed. The local
+planner holds battery discharge and forced export in simulation unless
+fresh Ohme readings show unplugged and near-zero charging power.
+A connected/charging car or stale/missing readings hold the entire
+simulated plan until information is refreshed. The standalone public
+simulation is unchanged. A plugged-in test is needed to establish actual
+mode values and dated eligibility; no time-only schedule is converted
+to an actual Octopus tariff. No device command, settings change or
+VPP override is implemented.
