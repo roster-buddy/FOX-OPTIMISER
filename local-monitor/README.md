@@ -376,3 +376,33 @@ without a valued opening or closing inventory, validated solar/EV flows,
 instantaneous export feasibility or wear. Results over partial intervals
 can omit costs or benefits; they must not be merged into verified recovery.
 No forecast or verified £4,800 recovery is produced from this data source.
+
+### Combined £4,800 investment recovery (new headline P&L)
+
+The local authenticated accounting response now includes `investmentRecovery`,
+a read-only estimated system ledger. It uses the 23:30-to-23:30 London
+accounting day (including DST), from 5 October 2026. The calendar, day
+breakdown and tracker consume the same daily records; the actual meter
+cash ledger and older, strict verified battery-only ledger remain separate.
+
+Recovery = estimated battery-to-house and reconciled direct solar-to-house
+energy at observed dated Home Standard prices + metered export receipts
+− estimated grid energy charged to the battery at observed Home import
+prices. The example of buying 5 kWh for 3.3p/kWh and discharging 5 kWh
+to the house against 22.19p/kWh yields £0.9445 before additional export.
+
+Grid charging is allocated up to Home-billed grid imports; all metered
+export is counted once on matched intervals. Battery export is allocated
+up to measured export, with the remainder labelled other export (typically
+solar). This attribution is conditional, especially in simultaneous PV
+and battery discharge. The charge amount is valued at entry, capturing
+acquired energy including losses over time; opening and closing inventory
+and exact conversion losses remain unverified. EV-billed intervals receive
+no household benefit, but physical EV exclusion is not proven. Direct PV
+household energy needs approximate independent sampled PV/load/meter
+balance; otherwise that contribution is omitted. Missing prices/intervals
+are never zero-filled; partial estimates have explicit coverage and can
+omit both credits and debits. Charge Pack rewards and standing charges
+stay in the actual-bill ledger. There is no extrapolation to missing days
+or break-even forecast until estimates are validated. No new API requests,
+device control, database writes or configuration changes are made.

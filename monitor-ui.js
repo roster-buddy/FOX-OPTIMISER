@@ -222,7 +222,7 @@
           paragraph(section,'Neither export origin, physical EV exclusion nor storage conversion losses can be determined from daily totals alone. No battery financial benefit is inferred here.');
         }
       }
-      paragraph(output,'£4,800 battery recovery: '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Documented Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
+      paragraph(output,'Strict verified battery-only return (separate from combined investment estimate): '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Documented Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
       const table=document.createElement('table');table.style.cssText='width:100%;min-width:730px;border-collapse:collapse';
       const header=table.createTHead().insertRow();
       for(const label of ['End date','Import kWh · recorded cost','Supplier estimate','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Charge Pack¹','Net incl. standing & rewards²']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
@@ -258,6 +258,7 @@
       if (!data.streams || !data.tariffs || !Array.isArray(data.providerDays)) throw new Error('Invalid history');
       window.FoxLocalAccounting = {input:{streams:data.streams,tariffs:data.tariffs,
         standingByDay:Object.fromEntries((data.finance?.days||[]).filter(d=>Number.isFinite(d.standingGbp)).map(d=>[d.day,d.standingGbp]))}};
+      window.FoxCalendarPnl?.setRecovery?.(data.investmentRecovery);
       var days = new Set();
       Object.values(data.streams).forEach(function(rows){rows.forEach(function(r){days.add(dayKey(r.end));});});
       var complete = 0;
@@ -275,7 +276,7 @@
       historyCounts={complete:complete,periods:data.providerDays.length};connectionSummary();
       renderFinance(data);
       var status = panel.querySelector('[data-history-status]');
-      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete accounting days in the calendar. Calendar days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes known Charge Pack rewards in matched-day net results.';
+      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Investment calendar estimates are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes known Charge Pack rewards in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
       ['import','export'].forEach(function(direction){
         var b=data.backfill?.[direction];if(!b?.intervals)return;
@@ -296,7 +297,7 @@
           if(li.textContent.startsWith('Fox ESS:')) li.textContent='Fox ESS: live snapshots connected; battery source-cost history not yet verified.';
         });
         actual.querySelectorAll('p').forEach(function(p){
-          if(p.textContent.startsWith('Waiting for your hardware')) p.textContent='Local monitoring is connected. Complete grid accounting uses dated Octopus half-hour records; battery benefits remain unavailable.';
+          if(p.textContent.startsWith('Waiting for your hardware')) p.textContent='Local monitoring is connected. Actual grid accounting and estimated investment recovery are shown separately.';
           if(p.textContent.startsWith('Confirmed import rates')) p.textContent='Actual costs use the rate supplied with each historical Octopus interval. Planner defaults and current rates are not used to price past consumption.';
           if(p.id==='foxActualPeriod') p.textContent=p.textContent.replace('No recorded readings connected.','Only complete recorded accounting periods are eligible.');
         });

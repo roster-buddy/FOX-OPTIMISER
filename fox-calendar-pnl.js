@@ -1,4 +1,4 @@
-/* Actual energy cash P&L: export receipts less all grid import, no refill assumptions. */
+/* Calendar: investment recovery from HomeClaw; actual bill day reports remain independent. */
 (function(root){
 'use strict';
 const node=typeof module!=='undefined'&&module.exports;
@@ -40,50 +40,64 @@ function monthBenefits(reports,year,month){
  if(result.solarDays)result.solarGain=solar;
  return result;
 }
-const api={dayResult,monthSummary,monthBenefits};
+function recoverySummary(reports,year,month){
+ const days=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+ let net=0,house=0,solar=0,exports=0,charge=0,count=0,complete=0;
+ for(let day=1;day<=days;day++){
+  const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+  const r=reports.get(key);if(!r||!Number.isFinite(r.recoveryGbp))continue;
+  net+=r.recoveryGbp;house+=r.batteryHouseGrossGbp;solar+=r.solarHouseGrossGbp;
+  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;count++;if(r.complete)complete++;
+ }
+ return {net:count?net:null,house,solar,exports,charge,count,complete,days};
+}
+const api={dayResult,monthSummary,monthBenefits,recoverySummary};
 if(node){module.exports=api;return;}
-const reports=new Map();
+const reports=new Map(),recovery=new Map();
 const cash=n=>(n<0?'−£':'£')+Math.abs(n).toFixed(2);
 const state=n=>n===null?'missing':n>0?'profit':n<0?'loss':'even';
 function render(){
  const grid=document.getElementById('v4CalendarGrid'),summary=document.getElementById('foxCalendarMonthPnl');
  if(!grid||!summary||typeof v4CalendarMonth==='undefined')return;
  const year=v4CalendarMonth.getFullYear(),month=v4CalendarMonth.getMonth();
- const s=monthSummary(reports,year,month),benefit=monthBenefits(reports,year,month);
+ const s=recoverySummary(recovery,year,month);
  summary.className='fox-month-pnl '+state(s.net);
  summary.replaceChildren();
- const title=document.createElement('strong');title.textContent=s.net===null?'Monthly P&L · awaiting readings':(s.complete?'Monthly P&L · ':'Recorded-day subtotal · ')+cash(s.net);summary.append(title);
- const detail=document.createElement('p');detail.textContent=s.count===0?'No complete recorded days yet.':s.count+' of '+s.days+' days recorded · Export '+cash(s.exports)+' − import '+cash(s.imports)+(s.complete?'':'. Incomplete month; missing days are excluded.');summary.append(detail);
- const extra=document.createElement('p');extra.className='fox-month-benefits';
- extra.textContent='Household bill savings: '+(benefit.savings===null?'Awaiting readings':cash(benefit.savings))+
-  ' ('+benefit.savingsDays+'/'+benefit.days+' days) · Force-discharge export earned: '+
-  (benefit.forced===null?'Awaiting readings':cash(benefit.forced))+' ('+benefit.forcedDays+'/'+benefit.days+
-  ' days) · Stored solar export gain above direct-export alternative: '+
-  (benefit.solarGain===null?'Awaiting readings':cash(benefit.solarGain))+' ('+benefit.solarDays+'/'+benefit.days+
-  ' days). Gross force export is already within export P&L; never add it twice.';
- summary.append(extra);
+ const title=document.createElement('strong');
+ title.textContent=s.net===null?'Investment recovery · awaiting readings':'Estimated investment recovery · '+cash(s.net);
+ summary.append(title);
+ const detail=document.createElement('p');
+ detail.textContent=s.count===0?'No matched battery, meter and tariff readings yet.':
+  s.count+' of '+s.days+' days with estimates · '+s.complete+' fully matched. Missing intervals are excluded; partial totals may omit costs or benefits.';
+ summary.append(detail);
+ if(s.count){
+  const extra=document.createElement('p');extra.className='fox-month-benefits';
+  extra.textContent='Battery household avoided cost '+cash(s.house)+' · Direct solar household avoided cost '+cash(s.solar)+
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+'.';
+  summary.append(extra);
+ }
  const offset=(new Date(year,month,1).getDay()+6)%7;
  for(let day=1;day<=s.days;day++){
   const cell=grid.children[7+offset+day-1];if(!cell)continue;
   const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   const amount=cell.children[1];if(!amount)continue;
-  const value=dayResult(reports.get(key));
+  const row=recovery.get(key),value=Number.isFinite(row?.recoveryGbp)?row.recoveryGbp:null;
   cell.dataset.pnl=state(value);amount.className='fox-day-pnl';
-  amount.textContent=value===null?'Awaiting readings':cash(value);
-  const label=value===null?'Recorded P&L unavailable':value>0?'Net earned '+cash(value):value<0?'Net cost '+cash(-value):'Break even £0.00';
+  amount.textContent=value===null?'Awaiting readings':(row.complete?'':'~')+(value>0?'+':'')+cash(value);
+  const label=value===null?'Investment recovery unavailable':(row.complete?'Estimated recovery ':'Partial estimated recovery ')+cash(value);
   cell.title=key+' · '+label+' · Open Happy Hour / Octopus sessions';
   cell.setAttribute('aria-label',key+', '+label+'. Open Happy Hour and Octopus sessions');
  }
 }
 function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
- calendar.querySelector('h3').textContent='Savings, earnings & Happy Hours';
+ calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily P&L = actual export earnings − all actual grid import costs (house, battery and EV). Green means net earned; red means net cost. Standing charges and avoided-import savings are separate. Each date represents the accounting day ending at 23:30. Happy Hour selections use their calendar date.';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery and supported solar energy valued at the historical peak tariff, plus metered export earnings, less estimated battery grid charging costs. EV-billed household benefit and standing charges are excluded. Accounting days end at 23:30 UK time. Actual electricity bills remain separate.';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
- const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: net earned · Red: net cost · Awaiting readings: no verified data yet. Tap a date to record Happy Hours or other Octopus sessions you have joined.';grid.after(legend);
+ const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: estimated recovery · Red: estimated loss · ~ partial estimate · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
  const actual=document.getElementById('foxActualCosts');if(actual&&actual.parentElement===calendar.parentElement)actual.before(calendar);
  const original=v4RenderCalendar;
  v4RenderCalendar=function(...args){original(...args);render();};
@@ -92,6 +106,21 @@ function setup(){
 // For future authenticated adapters only; calculates from validated recorded streams.
 root.FoxCalendarPnl={...api,
  getReport(endDay){return reports.get(endDay)||null;},
+ getRecovery(endDay){return recovery.get(endDay)||null;},
+ getRecoveryHistory(){return Array.from(recovery.values());},
+ setRecovery(payload){
+  recovery.clear();
+  if(payload?.quality==='estimated_system_recovery'&&Array.isArray(payload.days)){
+   for(const r of payload.days){
+    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&r.matchedIntervals>0&&
+      ['recoveryGbp','batteryHouseGrossGbp','solarHouseGrossGbp','exportGbp','gridChargeCostGbp'].every(k=>Number.isFinite(r[k])))
+       recovery.set(r.day,r);
+   }
+  }
+  render();
+  if(typeof CustomEvent==='function'&&typeof document.dispatchEvent==='function')
+   document.dispatchEvent(new CustomEvent('fox:investment-recovery-updated'));
+ },
  // Verified in-memory accounting days only. Does not include demos or guessed readings.
  getVerifiedPaybackHistory(){return Array.from(reports,(entry)=>({day:entry[0],savings:entry[1].savings,forceNet:entry[1].forceNet,solarStorage:entry[1].solarStorage,directSolarUplift:entry[1].directSolarUplift}));},
  recordDay(endDay,input,now=Date.now()){

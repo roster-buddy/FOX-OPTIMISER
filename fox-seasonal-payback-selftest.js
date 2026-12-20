@@ -31,6 +31,6 @@ assert.equal(state.forecast.kind,'preliminary trend','Short history must not cla
 assert.equal(state.forecast.seasonalEligible,false);
 const ui=fs.readFileSync('fox-battery-payback-ui.js','utf8');
 assert(ui.includes('foxPaybackSeasonStatus'));
-assert(ui.includes('sensitivity dates'));
+assert(ui.includes('Forecast paused pending validation')); // Recovery estimates must not drive the verified-only forecast.
 assert(!ui.includes('FoxFinancialDemoCore'));
 console.log('SEASONAL PAYBACK PASS: complete annual sampling gate, missing-month fallback, bounded sensitivity and no demo contamination');

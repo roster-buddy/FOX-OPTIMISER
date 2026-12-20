@@ -17,12 +17,22 @@ const w=dates.windowFor('2026-10-25');
 const stream=value=>Array.from({length:(w.end-w.start)/1800000},(_,i)=>({start:w.start+i*1800000,end:w.start+(i+1)*1800000,source:'octopus',measured:true,value}));
 const input={streams:{gridImport:stream(.1),gridExport:stream(.5)},tariffs:{import:[{...w,pence:10,confirmed:true}],export:[{...w,pence:20,confirmed:true}]}};
 ctx.window.FoxCalendarPnl.recordDay('2026-10-25',input,w.end);
-assert.equal(cell.dataset.pnl,'profit');assert.equal(cell.children[1].textContent,'£4.50');
+assert.equal(cell.dataset.pnl,'missing','Actual bill is not investment recovery');
+const setRecovery=(value,complete=true)=>ctx.window.FoxCalendarPnl.setRecovery({quality:'estimated_system_recovery',days:[{
+ day:'2026-10-25',matchedIntervals:48,complete,recoveryGbp:value,
+ batteryHouseGrossGbp:1.1095,solarHouseGrossGbp:0,exportGbp:0,gridChargeCostGbp:.165
+}]});
+setRecovery(.9445);
+assert.equal(cell.dataset.pnl,'profit');assert.equal(cell.children[1].textContent,'+£0.94');
 assert.equal(cell.onclick,handler);cell.onclick();assert.equal(opened,1,'Happy Hour date handler remains attached');
-assert.match(nodes.foxCalendarMonthPnl.children[0].textContent,/Recorded-day subtotal/);
+assert.match(nodes.foxCalendarMonthPnl.children[0].textContent,/Estimated investment recovery/);
 assert.match(nodes.foxCalendarMonthPnl.children[1].textContent,/1 of 31 days/);
-input.streams.gridExport=stream(0);
-ctx.window.FoxCalendarPnl.recordDay('2026-10-25',input,w.end);assert.equal(cell.dataset.pnl,'loss');
+setRecovery(-.30,false);
+assert.equal(cell.dataset.pnl,'loss');assert.equal(cell.children[1].textContent,'~−£0.30');
+assert.equal(ctx.window.FoxCalendarPnl.getRecoveryHistory().length,1);
+ctx.window.FoxCalendarPnl.setRecovery({quality:'invalid',days:[]});
+assert.equal(cell.dataset.pnl,'missing');
+setRecovery(.9445);
 ctx.v4CalendarMonth=new Date('2026-11-01T12:00Z');ctx.v4RenderCalendar();
 assert.equal(baseRenders,1);assert.match(nodes.foxCalendarMonthPnl.children[0].textContent,/awaiting/);
 console.log('CALENDAR UI PASS: green/red results, partial month, month navigation and preserved booking handler');

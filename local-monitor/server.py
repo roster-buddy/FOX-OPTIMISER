@@ -16,6 +16,7 @@ import energy_estimates
 import foxcloud_report
 import foxcloud_sample_report
 import battery_demo
+import investment_recovery
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -136,6 +137,7 @@ class Monitor:
                 db.execute('BEGIN')
                 history=accounting.read(db)
                 history['batteryDemo']=battery_demo.report(db,history)
+                history['investmentRecovery']=investment_recovery.report(db,history,now)
                 if self.diagnostics is None or now-self.diagnostics_time>=300:
                     self.diagnostics=energy_estimates.overview(db,now-7*86400)
                     self.diagnostics_time=now

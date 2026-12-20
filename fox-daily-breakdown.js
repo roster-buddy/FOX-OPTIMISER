@@ -44,7 +44,16 @@ function render(){
  const bookings=root.foxOctopusSessions?.getForDay?.(selected)||{};
  const data=summary(report,bookings);
  refs.title.textContent='Daily breakdown · '+selected;
- refs.card.dataset.pnl=data.state;
+ const recovery=root.FoxCalendarPnl?.getRecovery?.(selected);
+ refs.card.dataset.pnl=Number.isFinite(recovery?.recoveryGbp)?(recovery.recoveryGbp>0?'profit':recovery.recoveryGbp<0?'loss':'even'):'missing';
+ refs.recoveryTitle.textContent=Number.isFinite(recovery?.recoveryGbp)?'Estimated recovery · '+cash(recovery.recoveryGbp):'Investment recovery · awaiting readings';
+ refs.recoveryDetail.textContent=recovery?
+  'Battery to household '+recovery.batteryHouseKwh.toFixed(2)+' kWh · peak cost avoided '+cash(recovery.batteryHouseGrossGbp)+
+  ' · Direct solar to household '+cash(recovery.solarHouseGrossGbp)+
+  ' · Attributed battery export '+cash(recovery.batteryExportGbp)+' · Other export '+cash(recovery.otherExportGbp)+
+  ' · Less estimated grid charging '+recovery.gridChargeKwh.toFixed(2)+' kWh / '+cash(recovery.gridChargeCostGbp)+
+  ' · '+recovery.matchedIntervals+'/'+recovery.expectedIntervals+' matched half-hours; '+recovery.solarKnownIntervals+' solar-house assessed. EV-billed household benefit excluded.':
+  'No matched battery, meter and tariff data. Actual electricity costs below remain separate.';
  const readable=value=>value==='—'?'Awaiting readings':value;
  refs.imported.textContent=readable(data.imported);
  refs.exported.textContent=readable(data.exported);
@@ -85,6 +94,10 @@ function init(){
  const title=element('h4','','Daily breakdown');card.append(title);
  const subtitle=element('p','note','Measured costs for the accounting day ending at 23:30 UK time, not forecasts.');
  card.append(subtitle);
+ const recoveryTitle=element('h4','','Investment recovery · awaiting readings');
+ const recoveryDetail=element('p','note','Awaiting matched data.');
+ card.append(recoveryTitle,recoveryDetail);
+ card.append(element('h4','','Actual electricity bill (separate)'));
  const figures=element('div','fox-daily-figures');
  const metric=(name)=>{
   const item=element('div','fox-daily-figure');
@@ -92,14 +105,14 @@ function init(){
   const value=element('strong','','—');item.append(value);figures.append(item);
   return value;
  };
- const exported=metric('Export earned'),imported=metric('Grid import cost'),net=metric('Net P&L');
+ const exported=metric('Export earned'),imported=metric('Grid import cost'),net=metric('Net grid cash (export − import)');
  card.append(figures);
  const bonus=element('div','fox-daily-figures fox-house-extras');
  const benefitMetric=name=>{
   const item=element('div','fox-daily-figure');item.append(element('span','',name));
   const value=element('strong','','—');item.append(value);bonus.append(item);return value;
  };
- const houseSaved=benefitMetric('Household bill saving · excluding EV');
+ const houseSaved=benefitMetric('Strict verified household bill saving');
  const forceEarned=benefitMetric('Forced battery export earned · gross');
  const solarGain=benefitMetric('Extra solar-to-battery grid export gain vs direct export');
  card.append(bonus);
@@ -120,10 +133,11 @@ function init(){
  card.append(reason,sessions,download);
  const toolbar=host.querySelector('.fox-session-day-toolbar');
  if(toolbar)toolbar.after(card);else host.prepend(card);
- refs={card,title,imported,exported,net,houseSaved,forceEarned,solarGain,benefitNote,reason,sessions,download};
+ refs={card,title,imported,exported,net,houseSaved,forceEarned,solarGain,benefitNote,reason,sessions,download,recoveryTitle,recoveryDetail};
  render();
 }
 doc.addEventListener('fox:calendar-day-selected',onDay);
+doc.addEventListener('fox:investment-recovery-updated',render);
 doc.addEventListener('fox:calendar-sessions-changed',event=>{
  if(selected&&event.detail?.day===selected)render();
 });
