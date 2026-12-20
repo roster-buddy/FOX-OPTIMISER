@@ -78,6 +78,31 @@ class SampleTests(unittest.TestCase):
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM foxcloud_samples').fetchone()[0],3)
 
+    def test_rolling_repair_targets_only_missing_dates_and_rotates(self):
+        end=date(2026,12,20)
+        # A covered older date must not be re-requested; include both boundaries.
+        complete=end-timedelta(days=4)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'db'
+            a=finance.civil_start(complete);b=finance.civil_start(complete+timedelta(days=1))
+            with sqlite3.connect(path) as db:
+                accounting.initialize(db)
+                db.executemany('INSERT INTO foxcloud_samples VALUES (?,?,?,?,?)',
+                               [(t,m,0,'offset',b) for m in ('charge','discharge') for t in range(a,b+1,300)])
+            first=samples.repair_dates(path,end)
+            self.assertEqual(len(first),samples.REPAIR_LIMIT)
+            self.assertNotIn(complete,first)
+            self.assertTrue(all(end-timedelta(days=21)<=d<end-timedelta(days=3) for d in first))
+            with sqlite3.connect(path) as db:
+                db.executemany('INSERT INTO foxcloud_repair_attempts VALUES (?,?)',[(str(d),b) for d in first])
+            second=samples.repair_dates(path,end)
+            self.assertEqual(len(second),samples.REPAIR_LIMIT)
+            self.assertFalse(set(first)&set(second))
+            # A one-slot gap in an otherwise complete day is eligible again.
+            with sqlite3.connect(path) as db:
+                db.execute("DELETE FROM foxcloud_samples WHERE metric='discharge' AND time>? AND time<?",(a+3600,a+5400))
+            self.assertIn(complete,samples.repair_dates(path,end))
+
     def test_nominal_gap_and_overlap_not_verified_savings(self):
         day=date(2026,11,2);start=finance.civil_start(day)
         d=samples.summary([(start,'soc',50,'offset'),(start+86100,'soc',60,'offset')]+[(t,'discharge',2,'offset') for t in range(start,start+2100,300)],start,start+86400)

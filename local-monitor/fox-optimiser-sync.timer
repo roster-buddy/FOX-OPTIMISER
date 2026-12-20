@@ -1,8 +1,9 @@
 [Unit]
-Description=Daily Fox Optimiser electricity data refresh
+Description=Twice-daily Fox Optimiser electricity data refresh
 
 [Timer]
 OnCalendar=*-*-* 10:15:00 Europe/London
+OnCalendar=*-*-* 18:15:00 Europe/London
 Persistent=true
 Unit=fox-optimiser-sync.service
 

@@ -101,6 +101,10 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(day['day'],str(self.day))
             self.assertEqual(day['matchedIntervals'],1)
             self.assertEqual(day['exportIntervals'],2)
+            self.assertEqual(day['foxIntervals'],1)
+            self.assertEqual(day['meterImportIntervals'],1)
+            self.assertEqual(day['meterExportIntervals'],2)
+            self.assertEqual(day['supplierIntervals'],1)
             self.assertFalse(day['complete'])
             self.assertAlmostEqual(day['recoveryGbp'],.2819)
             self.assertAlmostEqual(out['lifetime']['recoveryGbp'],.2819)
@@ -108,6 +112,28 @@ class RecoveryTests(unittest.TestCase):
             self.assertIsNone(out['days'][0]['recoveryGbp'])
             self.assertFalse(out['verifiedEvExclusion'])
             self.assertIsNone(out['forecast'])
+
+    def test_recorded_rewards_deduplicated_even_on_missing_energy_days(self):
+        day=str(self.day)
+        prior=str(self.day-timedelta(days=1))
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            db.execute('INSERT INTO bill_credits VALUES (?,?,?,?)',('manual',day,'charge-pack',1.25))
+            db.executemany('INSERT INTO kraken_reward_credits VALUES (?,?,?,?)',[
+                ('duplicate',day,125,1),('additional',day,75,1),
+                ('earlier',prior,50,1),('reversed',day,99,0),
+                ('future',str(self.day+timedelta(days=1)),100,1),
+                ('before-installation','2026-10-04',100,1)])
+            out=recovery.report(db,accounting.read(db),finance.boundary(self.day))
+            self.assertEqual(out['lifetime']['chargePackRewardGbp'],2.50)
+            self.assertEqual(out['lifetime']['recoveryGbp'],2.50)
+            self.assertEqual(out['lifetime']['rewardDays'],2)
+            self.assertEqual(out['lifetime']['rewardCount'],3)
+            self.assertEqual(out['lifetime']['matchedDays'],0)
+            self.assertEqual(out['days'][-1]['recoveryGbp'],2)
+            self.assertFalse(out['days'][-1]['complete'])
+            self.assertEqual(out['days'][-1]['rewardCount'],2)
+            self.assertEqual(out['months'][0]['recoveryGbp'],2.50)
 
 
 if __name__=='__main__':

@@ -189,7 +189,7 @@ To refresh actual meter readings then fetch supplier estimates from installation
 ```bash
 bash "$HOME/fox-optimiser/local-monitor/sync_octopus.sh"
 ```
-For subsequent incremental pricing refreshes, append `--recent` (14 days;
+For subsequent incremental pricing refreshes, append `--recent` (21 days;
 meter readings are still refreshed from installation). The helper streams
 existing credentials from the local HA container directly into the authenticated
 read-only API clients; it never puts them into command-line arguments, browser
@@ -242,9 +242,9 @@ sudo systemctl start fox-optimiser-sync.service
 
 The installer copies the audited sync wrapper and service/timer files to
 root-owned host locations; it does not execute a user-writable checkout as
-root on each timer tick. The timer runs at 10:15 Europe/London daily and
+root on each timer tick. The timer runs at 10:15 and 18:15 Europe/London daily and
 catches missed runs after startup. It refreshes meter history and the most
-recent 14 days of supplier prices, plus posted rewards. A full historical
+recent 21 days of supplier prices, plus posted rewards. A full historical
 rerun remains available through `sudo /usr/local/sbin/fox-optimiser-sync`.
 The installed wrapper uses a host lock to prevent simultaneous timer/manual
 refreshes. No credentials are written to disk by the wrapper and no HA
@@ -273,7 +273,7 @@ The installer is repeatable when the wrapper or service configuration changes.
 
 The same daily sync wrapper also attempts to retrieve monthly reports for
 the configured FoxESS Cloud integration. A full refresh recovers report
-dates since installation; the scheduled refresh revisits the recent 14 days.
+dates since installation; the scheduled refresh revisits the recent 21 days.
 Existing Home Assistant config entry credentials stream privately between the
 local containers and are accepted only for a single unambiguous configured
 FoxESS device on the fixed UK/global HTTPS origin. The only FoxCloud request
@@ -310,7 +310,7 @@ The optional FoxCloud sync now also calls the fixed read-only
 `/op/v0/device/history/query` endpoint for timestamped power and state-of-charge
 samples. Full sync works newest-first back to installation (one request per
 civil day, splitting a 25-hour DST day, with short pacing). The timer revisits
-only the last three completed days. Three consecutive unavailable dates stop
+the last three completed days every run and up to six additional incomplete civil dates in the last 21 days, rotating least-recently-attempted gaps first. Completeness checks both charge and discharge coverage per half-hour, including adjacent boundary samples. The dashboard lists recent Fox, meter and pricing gaps separately. Three consecutive unavailable dates stop
 the sample retrieval; a full sync can be rerun. The protocol and response shape
 are independently described by the public
 [FoxESS-Cloud history client](https://github.com/TonyM1958/FoxESS-Cloud/blob/main/src/foxesscloud/openapi.py).
@@ -386,7 +386,7 @@ breakdown and tracker consume the same daily records; the actual meter
 cash ledger and older, strict verified battery-only ledger remain separate.
 
 Recovery = estimated battery-to-house energy at applicable Home import
-prices + all priced Octopus meter export receipts − estimated cost of grid
+prices + all priced Octopus meter export receipts + recorded Charge Pack rewards − estimated cost of grid
 energy charged to the battery. Direct solar-to-house is kept separate.
 Buying 5 kWh at 3.3p/kWh and discharging 5 kWh to the house against
 22.19p/kWh gives £0.9445 before export and additional charging losses.
@@ -403,8 +403,7 @@ intervals. Battery versus other export attribution is an estimate, not
 required for the total. External negative meter 2 is a candidate for
 third-party solar only when sample energy approximately reconciles.
 Partial periods can omit charging costs or benefits; report coverage
-and do not extrapolate. Charge Pack and standing charges remain in the
-actual bill ledger. Opening and closing inventory and physical losses
+and do not extrapolate. Reconciled, documented Charge Pack rewards count once in the combined recovery ledger on the provider posting date, even when energy readings are unavailable. Standing charges remain in the separate actual bill ledger. No future rewards are projected. Opening and closing inventory and physical losses
 are not verified. No verified payback forecast.
 
 ### Ohme live simulation guard

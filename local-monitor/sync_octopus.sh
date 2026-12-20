@@ -44,9 +44,16 @@ credentials() {
   "${docker[@]}" exec homeassistant python -c 'import json; d=json.load(open("/config/.storage/core.config_entries")); c=next(e["data"] for e in d["data"]["entries"] if e.get("domain")=="octopus_energy" and e.get("data",{}).get("api_key")); print(json.dumps({"api_key":c["api_key"],"account_id":c["account_id"]}))'
 }
 echo 'Refreshing measured import/export history...'
-credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/backfill.py
+failed=0
+if ! credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/backfill.py; then
+  echo "Octopus meter refresh failed; continuing other sources."
+  failed=1
+fi
 echo 'Recovering supplier-calculated Home/EV cost estimates...'
-credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/kraken_costs.py "$@"
+if ! credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/kraken_costs.py "$@"; then
+  echo "Octopus supplier estimates failed; continuing FoxCloud."
+  failed=1
+fi
 
 # Optional inverter report. This independent read must not turn a completed
 # Octopus refresh into a failure if the FoxCloud account/report is unavailable.
@@ -70,6 +77,8 @@ fi
 
 # Time-resolved samples are optional and never block supplier accounting.
 echo 'Recovering timestamped FoxCloud power and SoC samples (read only)...'
-if ! foxcloud_credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/foxcloud_samples.py "$@"; then
+if ! foxcloud_credentials | "${docker[@]}" exec -i fox-optimiser-monitor python /app/local-monitor/foxcloud_samples.py "$@" --repair; then
   echo 'FoxCloud sample refresh unavailable; existing records retained.'
 fi
+
+exit "$failed"

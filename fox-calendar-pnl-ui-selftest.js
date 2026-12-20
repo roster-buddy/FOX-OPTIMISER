@@ -32,6 +32,12 @@ assert.equal(cell.dataset.pnl,'loss');assert.equal(cell.children[1].textContent,
 assert.equal(ctx.window.FoxCalendarPnl.getRecoveryHistory().length,1);
 ctx.window.FoxCalendarPnl.setRecovery({quality:'invalid',days:[]});
 assert.equal(cell.dataset.pnl,'missing');
+ctx.window.FoxCalendarPnl.setRecovery({quality:'estimated_system_recovery',days:[{
+ day:'2026-10-25',matchedIntervals:0,exportIntervals:0,rewardCount:1,chargePackRewardGbp:1.25,
+ complete:false,recoveryGbp:1.25,batteryHouseGrossGbp:0,solarHouseGrossGbp:0,exportGbp:0,gridChargeCostGbp:0
+}]});
+assert.equal(cell.children[1].textContent,'~+£1.25');
+assert.match(nodes.foxCalendarMonthPnl.children[2].textContent,/Charge Pack rewards £1.25/);
 setRecovery(.9445);
 ctx.v4CalendarMonth=new Date('2026-11-01T12:00Z');ctx.v4RenderCalendar();
 assert.equal(baseRenders,1);assert.match(nodes.foxCalendarMonthPnl.children[0].textContent,/awaiting/);

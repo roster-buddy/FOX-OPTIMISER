@@ -42,14 +42,14 @@ function monthBenefits(reports,year,month){
 }
 function recoverySummary(reports,year,month){
  const days=new Date(Date.UTC(year,month+1,0)).getUTCDate();
- let net=0,house=0,solar=0,exports=0,charge=0,count=0,complete=0;
+ let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,count=0,complete=0;
  for(let day=1;day<=days;day++){
   const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   const r=reports.get(key);if(!r||!Number.isFinite(r.recoveryGbp))continue;
   net+=r.recoveryGbp;house+=r.batteryHouseGrossGbp;solar+=r.solarHouseGrossGbp;
-  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;count++;if(r.complete)complete++;
+  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;count++;if(r.complete)complete++;
  }
- return {net:count?net:null,house,solar,exports,charge,count,complete,days};
+ return {net:count?net:null,house,solar,exports,charge,rewards,count,complete,days};
 }
 const api={dayResult,monthSummary,monthBenefits,recoverySummary};
 if(node){module.exports=api;return;}
@@ -67,13 +67,13 @@ function render(){
  title.textContent=s.net===null?'Investment recovery · awaiting readings':'Estimated investment recovery · '+cash(s.net);
  summary.append(title);
  const detail=document.createElement('p');
- detail.textContent=s.count===0?'No matched battery, meter and tariff readings yet.':
+ detail.textContent=s.count===0?'No matched battery, meter, tariff or reward records yet.':
   s.count+' of '+s.days+' days with estimates · '+s.complete+' fully matched. Missing intervals are excluded; partial totals may omit costs or benefits.';
  summary.append(detail);
  if(s.count){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
   extra.textContent='Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
-   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+'.';
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Recorded Charge Pack rewards '+cash(s.rewards)+'.';
   summary.append(extra);
  }
  const offset=(new Date(year,month,1).getDay()+6)%7;
@@ -93,7 +93,7 @@ function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
  calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery energy at applicable historical tariff (conservative low benchmark where uncertain), plus all priced Octopus export earnings, less estimated battery grid charging costs. Direct solar-to-house is separate. EV charging and standing charges are excluded. Accounting days end at 23:30 UK time. Actual electricity bills remain separate.';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery energy at applicable historical tariff (conservative low benchmark where uncertain), plus all priced Octopus export earnings and recorded Charge Pack rewards, less estimated battery grid charging costs. Direct solar-to-house is separate. EV charging and standing charges are excluded. Accounting days end at 23:30 UK time; rewards use their posting date. Actual electricity bills remain separate.';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
@@ -112,7 +112,7 @@ root.FoxCalendarPnl={...api,
   recovery.clear();
   if(payload?.quality==='estimated_system_recovery'&&Array.isArray(payload.days)){
    for(const r of payload.days){
-    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&(r.matchedIntervals>0||r.exportIntervals>0)&&
+    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&(r.matchedIntervals>0||r.exportIntervals>0||r.rewardCount>0)&&
       ['recoveryGbp','batteryHouseGrossGbp','solarHouseGrossGbp','exportGbp','gridChargeCostGbp'].every(k=>Number.isFinite(r[k])))
        recovery.set(r.day,r);
    }
