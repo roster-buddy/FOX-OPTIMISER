@@ -67,7 +67,7 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  const finance=slots['[data-finance]'];
  assert.match(all(finance),/£0\.33/);
  assert.match(all(finance),/48\/48 priced/);
- assert.match(all(finance),/£4,800 battery recovery: Unavailable/);
+ assert.match(all(finance),/Strict verified battery-only return .*Unavailable/);
  assert.match(all(finance),/all export, not battery profit/);
  assert.match(all(finance),/Net after standing & recorded rewards/);
  assert.match(all(finance),/£1\.51/);
