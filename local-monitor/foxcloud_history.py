@@ -94,7 +94,7 @@ def run(credentials,path,recent=False,now=None):
     end=financial_adapter.london_date(now) # Exclude unfinished current day.
     start=financial_adapter.INSTALLATION
     if recent:
-        start=max(start,end-timedelta(days=14))
+        start=max(start,end-timedelta(days=21))
     pending=[]
     for year,month in months(start,end):
         data=get_report(credentials,year,month)

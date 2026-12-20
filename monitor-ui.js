@@ -88,6 +88,21 @@
       const state=sync.state==='success'?'Completed':sync.state==='failure'?'Failed — previous data retained':sync.state==='running'?(Date.now()/1000-sync.lastAttempt>1200?'Interrupted or overdue':'In progress'):'Unknown';
       paragraph(host,'Octopus refresh: '+state+' · Last success: '+when(sync.lastSuccess)+' · Last attempt: '+when(sync.lastAttempt));
     }else paragraph(host,'Octopus refresh: no recorded sync status yet.');
+    const recent=(data.investmentRecovery?.days||[]).slice(-21).filter(d=>Number.isFinite(d.foxIntervals));
+    if(recent.length){
+      const incomplete=recent.filter(d=>['foxIntervals','meterImportIntervals','meterExportIntervals','supplierIntervals','exportIntervals','matchedIntervals'].some(k=>d[k]<d.expectedIntervals));
+      paragraph(host,incomplete.length?'Data coverage: '+incomplete.length+' of '+recent.length+' recent completed accounting dates have gaps (automatic retries).':'Data coverage: all '+recent.length+' recent completed accounting dates have matched readings. Tariff certainty is separate.');
+      if(incomplete.length){
+        const gaps=document.createElement('details');
+        paragraph(gaps,'Missing half-hours by source · last 21 days','summary');
+        for(const d of incomplete.slice().reverse()){
+          const missing=k=>d.expectedIntervals-d[k];
+          paragraph(gaps,d.day+' · Fox '+missing('foxIntervals')+' · Octopus import '+missing('meterImportIntervals')+' · export '+missing('meterExportIntervals')+' · supplier estimates '+missing('supplierIntervals')+' · priced export '+missing('exportIntervals')+' · unmatched total '+missing('matchedIntervals'));
+        }
+        paragraph(gaps,'Missing intervals are not zero. The scheduled sync retries recent Fox sample gaps and supplier history; cloud delays or unavailable history may persist.');
+        host.append(gaps);
+      }
+    }
     const selection=document.createElement('select');selection.setAttribute('aria-label','Financial accounting month');
     const previous=host.dataset.selectedMonth||finance.months[0]?.month||'all';
     for(const [value,label] of [['all','Since installation · 5 October 2026'],...finance.months.map(m=>[m.month,m.month])]){

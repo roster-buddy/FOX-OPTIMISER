@@ -27,6 +27,9 @@ VARIABLES={
 }
 POWER=set(VARIABLES.values())-{'soc','residual'}
 MAX_GAP=450
+REPAIR_DAYS=21
+REPAIR_LIMIT=6
+MIN_SLOT_SECONDS=1710
 
 
 def get_samples(credentials,start,end):
@@ -166,15 +169,45 @@ def summary(rows,start,end):
                 dischargeSlots=discharge_slots)
 
 
-def run(credentials,path,recent=False,now=None):
+def repair_dates(path, end):
+    """Rotate bounded retries through missing civil days; never invent readings."""
+    earliest=max(finance.INSTALLATION,end-timedelta(days=REPAIR_DAYS))
+    recent=max(earliest,end-timedelta(days=3))
+    if earliest>=recent:
+        return []
+    lo,hi=finance.civil_start(earliest),finance.civil_start(recent)
+    with sqlite3.connect(path,timeout=30) as db:
+        accounting.initialize(db)
+        db.execute('CREATE TABLE IF NOT EXISTS foxcloud_repair_attempts (day TEXT PRIMARY KEY, attempted REAL NOT NULL)')
+        attempts=dict(db.execute('SELECT day,attempted FROM foxcloud_repair_attempts'))
+        windows=[]
+        for metric in ('charge','discharge'):
+            points=db.execute('SELECT time,value FROM foxcloud_samples WHERE metric=? AND time>=? AND time<=? ORDER BY time',
+                              (metric,lo-MAX_GAP,hi+MAX_GAP)).fetchall()
+            windows.append(integrate(points,lo,hi,slots=True)[2])
+    gaps=[]
+    day=earliest
+    while day<recent:
+        a,b=finance.civil_start(day),finance.civil_start(day+timedelta(days=1))
+        if any(w.get(t,[0,0])[1]<MIN_SLOT_SECONDS for t in range(a,b,1800) for w in windows):
+            gaps.append(day)
+        day+=timedelta(days=1)
+    return sorted(gaps,key=lambda d:(attempts.get(d.isoformat(),0),-d.toordinal()))[:REPAIR_LIMIT]
+
+
+def run(credentials,path,recent=False,now=None,repair=False):
     now=time.time() if now is None else now
     end=finance.london_date(now)
     earliest=max(finance.INSTALLATION,end-timedelta(days=3)) if recent else finance.INSTALLATION
     # Newest first: older history may expire, so recover recent days before
     # hitting the consecutive-error safeguard.
-    day=end-timedelta(days=1)
+    dates=[end-timedelta(days=n) for n in range(1,(end-earliest).days+1)]
+    repairs=repair_dates(path,end) if recent and repair else []
     saved=failed=consecutive=0
-    while day>=earliest:
+    for day in dates+repairs:
+        if day in repairs:
+            with sqlite3.connect(path,timeout=30) as db:
+                db.execute('INSERT OR REPLACE INTO foxcloud_repair_attempts VALUES (?,?)',(day.isoformat(),now))
         start=finance.civil_start(day);stop=finance.civil_start(day+timedelta(days=1))
         pending=[]
         cursor=start
@@ -203,7 +236,6 @@ def run(credentials,path,recent=False,now=None):
                            (day.isoformat(),json.dumps(report,allow_nan=False),now))
             print(f'FoxCloud samples {day}: {len(pending)} valid dated samples',flush=True)
             saved+=1;consecutive=0
-        day-=timedelta(days=1)
     print(f'FoxCloud sample refresh: {saved} days saved, {failed} days unavailable; no battery commands sent.')
     if not saved:
         raise ValueError('No history recovered')
@@ -214,7 +246,7 @@ def main():
     os.umask(0o077)
     try:
         credentials=json.loads(sys.stdin.read(16384))
-        run(credentials,Path(os.environ.get('FOX_MONITOR_DATA','/data'))/'readings.sqlite3',recent='--recent' in sys.argv)
+        run(credentials,Path(os.environ.get('FOX_MONITOR_DATA','/data'))/'readings.sqlite3',recent='--recent' in sys.argv,repair='--repair' in sys.argv)
     except Exception as exc:
         print('FoxCloud sample refresh unavailable ('+type(exc).__name__+'); previous records retained.',file=sys.stderr)
         sys.exit(1)

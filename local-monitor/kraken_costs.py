@@ -186,7 +186,7 @@ def run(credentials,path,recent=False):
             raise ValueError('Backfill meter energy before costs')
     start,end=limits
     if recent:
-        start=max(start,end-14*86400)
+        start=max(start,end-21*86400)
     token=request(AUTH,dict(key=credentials['api_key']))['obtainKrakenToken']['token']
     if not isinstance(token,str) or not token:
         raise ValueError('No authentication token')

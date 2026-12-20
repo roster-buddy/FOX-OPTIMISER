@@ -25,7 +25,7 @@ ASSUMPTIONS = [
     'Supplier EV-billed intervals or intervals with observed Ohme power receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
-    'No standing charge, ordinary household grid purchases, EV billing costs or Charge Pack rewards enter recovery. Rewards remain in the bill ledger. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
+    'Known Charge Pack rewards are added once on their provider posting date, including dates with missing energy data. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
     'All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 
@@ -130,9 +130,12 @@ def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, est
 
 
 def aggregate(days):
-    used = [d for d in days if d['matchedIntervals'] or d['exportIntervals']]
+    used = [d for d in days if d['matchedIntervals'] or d['exportIntervals'] or d.get('rewardCount',0)]
     return dict(days=len(days), matchedDays=sum(d['matchedIntervals']>0 for d in used),
                 exportDays=sum(d['exportIntervals']>0 for d in used),
+                rewardDays=sum(d.get('rewardCount',0)>0 for d in used),
+                rewardCount=sum(d.get('rewardCount',0) for d in used),
+                chargePackRewardGbp=sum(d.get('chargePackRewardGbp',0) for d in days),
                 exportIntervals=sum(d['exportIntervals'] for d in used),
                 uncertainRateIntervals=sum(d['uncertainRateIntervals'] for d in used),
                 missingRateIntervals=sum(d['missingRateIntervals'] for d in used),
@@ -149,6 +152,10 @@ def report(db, history, now):
         last -= timedelta(days=1)
     first = finance.INSTALLATION
     days = []
+    rewards={}
+    for item in history.get('billCredits',[]):
+        if item.get('kind')=='charge-pack' and math.isfinite(item['gbp']):
+            rewards.setdefault(item['day'],[]).append(item['gbp'])
     if last >= first:
         start, end = finance.boundary(first-timedelta(days=1)), finance.boundary(last)
         windows = {}
@@ -167,8 +174,15 @@ def report(db, history, now):
             lo, hi = finance.boundary(day-timedelta(days=1)), finance.boundary(day)
             rows = []
             export_values=[]
+            fox_count=import_count=export_count=estimate_count=0
             for t in range(lo,hi,1800):
                 out,price=outgoing.get(t),prices.get(t)
+                incoming_row,estimate=incoming.get(t),estimates.get(t)
+                end_ms=(t+1800)*1000
+                fox_count+=covered(windows['charge'].get(t)) and covered(windows['discharge'].get(t))
+                import_count+=bool(incoming_row and incoming_row['end']==end_ms)
+                export_count+=bool(out and out['end']==end_ms)
+                estimate_count+=bool(estimate and estimate['end']==end_ms)
                 if out and price and out['end']==price['end']==(t+1800)*1000 and math.isfinite(out['value']) and math.isfinite(price['pence']) and out['value']>=0:
                     export_values.append(out['value']*price['pence']/100)
                 # Third-party AC solar: signed negative meter 2 is a candidate,
@@ -183,15 +197,19 @@ def report(db, history, now):
                     rows.append(result)
             expected = (hi-lo)//1800
             solar_known = sum(r['solarKnown'] for r in rows)
-            available=bool(rows or export_values)
+            reward_lines=rewards.get(day.isoformat(),[])
+            reward=sum(reward_lines)
+            available=bool(rows or export_values or reward_lines)
             totals={k:sum(r[k] for r in rows) if available else None for k in FIELDS}
             if available:
                 totals['exportGbp']=sum(export_values)
-                totals['recoveryGbp']=totals['batteryHouseGrossGbp']+totals['exportGbp']-totals['gridChargeCostGbp']
+                totals['recoveryGbp']=totals['batteryHouseGrossGbp']+totals['exportGbp']-totals['gridChargeCostGbp']+reward
             uncertain=sum(r['rateUncertain'] for r in rows)
             missing=sum(r['rateMissing'] for r in rows)
             days.append(dict(day=day.isoformat(),expectedIntervals=expected,matchedIntervals=len(rows),
-                             exportIntervals=len(export_values),uncertainRateIntervals=uncertain,missingRateIntervals=missing,
+                             exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
+                             meterExportIntervals=export_count,supplierIntervals=estimate_count,
+                             rewardCount=len(reward_lines),chargePackRewardGbp=reward,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
                              solarKnownIntervals=solar_known,evBilledIntervals=sum(r['evBilled'] for r in rows),
                              evObservedIntervals=sum(r['evObserved'] for r in rows),
                              complete=len(rows)==expected and len(export_values)==expected and uncertain==0,

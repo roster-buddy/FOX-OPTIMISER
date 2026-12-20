@@ -12,4 +12,5 @@ sudo install -o root -g root -m 0644 "$here/fox-optimiser-sync.service" /etc/sys
 sudo install -o root -g root -m 0644 "$here/fox-optimiser-sync.timer" /etc/systemd/system/fox-optimiser-sync.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now fox-optimiser-sync.timer
+sudo systemctl restart fox-optimiser-sync.timer
 sudo systemctl list-timers --all --no-pager fox-optimiser-sync.timer
