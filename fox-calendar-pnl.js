@@ -72,7 +72,7 @@ function render(){
  summary.append(detail);
  if(s.count){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
-  extra.textContent='Battery household avoided cost '+cash(s.house)+' · Direct solar household avoided cost '+cash(s.solar)+
+  extra.textContent='Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
    ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+'.';
   summary.append(extra);
  }
@@ -93,7 +93,7 @@ function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
  calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery and supported solar energy valued at the historical peak tariff, plus metered export earnings, less estimated battery grid charging costs. EV-billed household benefit and standing charges are excluded. Accounting days end at 23:30 UK time. Actual electricity bills remain separate.';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery energy at applicable historical tariff (conservative low benchmark where uncertain), plus all priced Octopus export earnings, less estimated battery grid charging costs. Direct solar-to-house is separate. EV charging and standing charges are excluded. Accounting days end at 23:30 UK time. Actual electricity bills remain separate.';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
@@ -112,7 +112,7 @@ root.FoxCalendarPnl={...api,
   recovery.clear();
   if(payload?.quality==='estimated_system_recovery'&&Array.isArray(payload.days)){
    for(const r of payload.days){
-    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&r.matchedIntervals>0&&
+    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&(r.matchedIntervals>0||r.exportIntervals>0)&&
       ['recoveryGbp','batteryHouseGrossGbp','solarHouseGrossGbp','exportGbp','gridChargeCostGbp'].every(k=>Number.isFinite(r[k])))
        recovery.set(r.day,r);
    }

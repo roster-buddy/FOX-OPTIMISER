@@ -9,12 +9,27 @@
   labels.battery_residual_energy = 'Reported battery residual energy (not validated for loss accounting)';
   labels.battery_throughput = 'Inverter battery throughput counter';
   labels.ev_charge_slots = 'Ohme reported charge slots (times only; dates not supplied)';
+  labels.ev_status='Ohme connection / charging status';
+  labels.ev_charge_mode='Ohme charge mode';
   var ohmeAvailable = false;
+  window.FoxLocalEvState={data:null};
+  var previousGuard=null;
+  function updateEvGuard(data){
+    window.FoxLocalEvState.data=data;
+    const guard=window.FoxChargeAdapter?.liveGuard?.(data);
+    if(!guard)return;
+    const key=guard.hold+':'+guard.mode;
+    if(key!==previousGuard){
+      previousGuard=key;
+      window.foxReplanChargingV430?.();
+    }
+  }
   async function refresh() {
     try {
       var response = await fetch('/api/live', {cache:'no-store',credentials:'same-origin'});
       if (!response.ok) throw new Error('Connection failed');
       var data = await response.json();
+      updateEvGuard(data);
       ohmeAvailable = data.connected && typeof data.readings?.ev_power?.value === 'number';
       connectionSummary();
       var age = data.fetched_at ? Math.floor(Date.now()/1000-data.fetched_at) : null;
@@ -26,11 +41,12 @@
         var row = document.createElement('p');
         var stamp = r.last_reported || r.last_updated;
         var stale = !stamp || Date.now()-Date.parse(stamp) > 20*60*1000;
-        var value = key === 'ev_charge_slots' && typeof r.value === 'string' ? r.value : typeof r.value === 'number' ? r.value+' '+(r.unit || '') : 'Unavailable';
+        var value = ['ev_charge_slots','ev_status','ev_charge_mode'].includes(key) && typeof r.value === 'string' ? r.value : typeof r.value === 'number' ? r.value+' '+(r.unit || '') : 'Unavailable';
         row.textContent = labels[key]+': '+value+(stale ? ' (sensor timestamp stale/unknown)' : '')+(stamp ? ' · reported '+new Date(stamp).toLocaleTimeString() : '');
         box.append(row);
       });
     } catch (_error) {
+      updateEvGuard(null);
       panel.querySelector('[data-status]').textContent = 'Local connector unavailable. Previously shown readings may be stale.';
     }
   }

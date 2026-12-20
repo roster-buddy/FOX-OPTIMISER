@@ -48,3 +48,20 @@ assert.ok(Math.abs(r.steps[0].naturalExport)<1e-9);
 assert.ok(Math.abs(r.end-5)<1e-9);
 assert.equal(r.steps[0].batteryHome,0);
 console.log('CHARGE ADAPTER PASS: tariff, fixed EV energy, conservative partial-slot protection, conflicts and solar-to-EV accounting');
+
+const now=Date.parse(start), stamp=new Date(now).toISOString();
+const reading=(value,unit)=>({value,unit,last_reported:stamp});
+const live=(status,power,mode)=>({connected:true,fetched_at:now/1000,readings:{
+ ev_status:reading(status),ev_power:reading(power,'kW'),ev_charge_mode:reading(mode)
+}});
+assert.equal(adapter.liveGuard(live('unplugged',0,null),now).hold,false);
+assert.equal(adapter.liveGuard(live('charging',7,'dynamic'),now).hold,true);
+assert.equal(adapter.liveGuard(live('charging',7,'max charge'),now).hold,true);
+assert.equal(adapter.liveGuard(live('plugged',0,null),now).hold,true);
+assert.equal(adapter.liveGuard(live('unplugged',0,null),now+300000).hold,true);
+assert.equal(adapter.liveGuard(null,now).hold,true);
+slot=adapter.apply(base,{...cfg,smartWindows:[],evSchedule:[],liveEvGuard:true});
+assert.equal(slot.hold,true);
+assert.equal(slot.allowExport,false);
+assert.equal(scheduler.replay(c,[slot]).steps[0].batteryHome,0);
+console.log('OHME LIVE GUARD PASS');

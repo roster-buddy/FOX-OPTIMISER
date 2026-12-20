@@ -55,6 +55,7 @@ SENSORS = {
     'ev_energy_estimated': 'sensor.ohme_home_pro_ohme_ev_energy_estimated',
 }
 OHME_SLOTS = 'sensor.ohme_home_pro_charge_slots'
+OHME_TEXT = {'ev_status':'sensor.ohme_home_pro_status','ev_charge_mode':'select.ohme_home_pro_charge_mode'}
 SLOT_TIME = r'(?:[01][0-9]|2[0-3]):[0-5][0-9]'
 SLOT_LIST = re.compile(SLOT_TIME + '-' + SLOT_TIME + r'(?:,\s*' + SLOT_TIME + '-' + SLOT_TIME + r')*')
 
@@ -80,6 +81,16 @@ def normalize(states):
             readings[name]['quality'] = 'estimated_from_power'
         if name in ('previous_import_cost', 'previous_export_income'):
             readings[name]['accounting'] = accounting.extract(s.get('attributes', {}))
+    # Read the state only; never operate the charge-mode selector.
+    for name, entity in OHME_TEXT.items():
+        item = by_id.get(entity,{})
+        raw = item.get('state')
+        value = raw.strip().lower() if isinstance(raw,str) else None
+        if not value or value in ('unknown','unavailable') or not re.fullmatch(r'[a-z0-9 _-]{1,48}',value):
+            value = None
+        readings[name] = dict(entity_id=entity,value=value,unit=None,
+                              last_updated=item.get('last_updated'),last_reported=item.get('last_reported'),
+                              status='available' if value is not None else 'unavailable')
     schedule = by_id.get(OHME_SLOTS, {})
     raw = schedule.get('state')
     slots = raw.strip() if isinstance(raw, str) and len(raw) <= 1000 else None

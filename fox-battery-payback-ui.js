@@ -18,12 +18,12 @@ function setup(){
  box.innerHTML=[
  '<div class="fox-payback-title"><div><span class="fox-payback-eyebrow">INVESTMENT TRACKER</span>',
  '<h3>Recover your £4,800 investment</h3></div><strong class="fox-payback-target">Target £4,800</strong></div>',
- '<p class="note">Combined solar and battery return: peak-rate household energy avoided + actual export earnings − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
+ '<p class="note">Combined solar and battery return: battery household cost avoided at applicable tariff + all priced actual export earnings − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
  '<div class="fox-payback-stats">',
  ' <div><small>Estimated recovery · latest completed day</small><strong id="foxPaybackToday">—</strong></div>',
  ' <div><small>Estimated recovery · current month</small><strong id="foxPaybackMonth">—</strong></div>',
  ' <div><small>Estimated total recovery</small><strong id="foxPaybackSaved">—</strong></div>',
- ' <div><small>Household avoided peak cost · cumulative</small><strong id="foxPaybackHouse">—</strong></div>',
+ ' <div><small>Battery household avoided cost · cumulative</small><strong id="foxPaybackHouse">—</strong></div>',
  ' <div><small>Export earnings · cumulative</small><strong id="foxPaybackExport">—</strong></div>',
  ' <div><small>Grid battery charging cost · cumulative</small><strong id="foxPaybackCharge">—</strong></div>',
  ' <div><small>Still to recover (estimated)</small><strong id="foxPaybackRemaining">£4,800.00</strong></div>',
@@ -32,7 +32,7 @@ function setup(){
  '<div class="fox-payback-track" role="progressbar" aria-label="Estimated combined investment recovery" aria-valuemin="0" aria-valuemax="4800" aria-valuenow="0" aria-valuetext="Awaiting readings"><div id="foxPaybackFill"></div></div>',
  '<p id="foxPaybackStatus" class="note" aria-live="polite">Awaiting matched historical readings.</p>',
  '<p id="foxPaybackSeasonStatus" class="note">Break-even learning will resume after coverage and estimate accuracy are validated.</p>',
- '<p class="note">Partial data may omit costs or benefits. No physical EV exclusion or conversion efficiency has been verified; EV-billed intervals receive no household credit. No standing charges or Charge Pack rewards are included in this estimate. Actual costs and rewards remain in the bill report.</p>'
+ '<p class="note">Partial data may omit battery costs or benefits; priced export receipts are included independently. Unknown historical household tariff uses a conservative low benchmark when available. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. No standing charges or Charge Pack rewards are included in this estimate. Actual costs and rewards remain in the bill report.</p>'
  ].join('');
  const heading=actual.querySelector('h2');
  if(heading)heading.after(box);else actual.prepend(box);
@@ -46,7 +46,7 @@ function setup(){
   get('foxPaybackToday').textContent=latest?money(latest.recoveryGbp)+' · '+latest.day:'Awaiting readings';
   get('foxPaybackMonth').textContent=month.length?money(sum(month,'recoveryGbp')):'Awaiting readings';
   get('foxPaybackSaved').textContent=rows.length?money(total):'Awaiting readings';
-  get('foxPaybackHouse').textContent=rows.length?money(sum(rows,'batteryHouseGrossGbp','solarHouseGrossGbp')):'Awaiting readings';
+  get('foxPaybackHouse').textContent=rows.length?money(sum(rows,'batteryHouseGrossGbp')):'Awaiting readings';
   get('foxPaybackExport').textContent=rows.length?money(sum(rows,'exportGbp')):'Awaiting readings';
   get('foxPaybackCharge').textContent=rows.length?money(sum(rows,'gridChargeCostGbp')):'Awaiting readings';
   get('foxPaybackRemaining').textContent=money(Math.max(0,target-total));
@@ -55,8 +55,8 @@ function setup(){
   progress.setAttribute('aria-valuetext',rows.length?pct.toFixed(1)+'% estimated recovered':'Awaiting readings');
   get('foxPaybackDate').textContent='Learning…';
   get('foxPaybackStatus').textContent=rows.length?
-   rows.length+' dates with matched estimates · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Same records as the investment calendar. Forecast paused pending validation.':
-   'Awaiting matched battery, meter and historical pricing. No forecast yet.';
+   rows.length+' dates with recovery estimates or metered exports · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Same records as the investment calendar. Forecast paused pending validation.':
+   'Awaiting battery estimates or priced meter exports. No forecast yet.';
  }
  doc.addEventListener('fox:investment-recovery-updated',render);
  render();

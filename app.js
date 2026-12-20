@@ -306,6 +306,7 @@ function chargingPolicyV420(){
   ...(window.foxChargingScenarioV420||{
    mode:'unknown',confirmed:false,evSchedule:[],smartWindows:[]
   }),
+  liveEvGuard:window.FoxLocalEvState?window.FoxChargeAdapter.liveGuard(window.FoxLocalEvState.data).hold:false,
   cheapP:settings.cheapImport,peakP:settings.peakImport,
   gridKW:Number.isFinite(cfg.gridKw)?cfg.gridKw:8.3,
   evMaxKW:Number.isFinite(cfg.evKw)?cfg.evKw:6.63
@@ -459,6 +460,7 @@ function plan() {
       " · 19:00 target checked";
     status.textContent = source + " · " +
       slots.length + " half-hours" + note +
+      (window.FoxLocalEvState && window.FoxChargeAdapter.liveGuard(window.FoxLocalEvState.data).hold ? ' · Ohme protection: battery hold; forced exports withheld' : '') +
       (typeof solarForecastActive !== 'undefined' && !solarForecastActive ?
         " · Estimated solar curve" : "");
   }

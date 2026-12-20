@@ -13,6 +13,20 @@ import server
 
 
 class Tests(unittest.TestCase):
+
+    def test_ohme_status_and_mode_are_read_only_and_timestamped(self):
+        stamp='2026-12-20T20:00:00Z'
+        status=server.OHME_TEXT['ev_status']
+        mode=server.OHME_TEXT['ev_charge_mode']
+        result=server.normalize([{'entity_id':status,'state':'unplugged','last_reported':stamp},
+                                 {'entity_id':mode,'state':'unavailable'}])
+        self.assertEqual(result['ev_status']['value'],'unplugged')
+        self.assertEqual(result['ev_status']['last_reported'],stamp)
+        self.assertIsNone(result['ev_charge_mode']['value'])
+        for value in ('Dynamic Charging','Max Charge'):
+            self.assertEqual(server.normalize([{'entity_id':mode,'state':value}])['ev_charge_mode']['value'],value.lower())
+        self.assertIsNone(server.normalize([{'entity_id':mode,'state':'unknown'}])['ev_charge_mode']['value'])
+
     def test_schedule_is_time_only_and_missing_is_not_zero(self):
         for state in ['23:30-01:00, 01:30-03:50', '03:30-03:38']:
             result = server.normalize([{'entity_id':server.OHME_SLOTS, 'state':state,
