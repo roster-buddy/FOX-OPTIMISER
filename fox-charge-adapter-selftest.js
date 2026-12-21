@@ -65,3 +65,44 @@ assert.equal(slot.hold,true);
 assert.equal(slot.allowExport,false);
 assert.equal(scheduler.replay(c,[slot]).steps[0].batteryHome,0);
 console.log('OHME LIVE GUARD PASS');
+
+// Actual daytime observation is not an approved dated tariff window.
+const observed=live('charging',6.519,'smart_charge');
+observed.readings.ev_charge_slots={...reading('15:14-15:30, 21:30-23:00, 23:30-03:47'),status:'available'};
+let advice=adapter.liveAdvice(observed,now);
+assert.equal(advice.activeSmart,true);
+assert.equal(advice.extraCheapVerified,false);
+assert.equal(advice.regularCheap,false);
+assert.match(advice.title,/6\.52 kW/);
+assert.match(advice.detail,/not confirmed/);
+assert.match(advice.recommendation,/preserve battery SOC/);
+assert.equal(advice.schedule,observed.readings.ev_charge_slots.value);
+assert.equal(adapter.liveAdvice(observed,now+300000).schedule,null);
+assert.equal(adapter.liveAdvice(live('charging',7,'max charge'),now).activeSmart,false);
+assert.equal(adapter.liveAdvice(live('plugged_in',0,'smart_charge'),now).activeSmart,false);
+assert.equal(adapter.liveAdvice(live('charging',7,'smart_charge'),now+300000).activeSmart,false);
+assert.equal(adapter.liveAdvice(null,now).hold,true);
+
+// A verified simulated daytime cheap slot uses solar/mains, not battery.
+slot=adapter.apply(base,cfg);
+const held=scheduler.replay(c,[slot],[3],[0]);
+assert.equal(held.steps[0].batteryHome,0);
+assert.equal(held.steps[0].forced,0);
+assert.equal(held.steps[0].chargeGrid,0);
+assert.equal(held.steps[0].ending,5);
+assert.ok(Math.abs(held.grid-(base.house+3.5))<1e-9);
+const topup=scheduler.replay(c,[slot],[3],[.5]);
+assert.ok(Math.abs(topup.steps[0].chargeGrid-.5)<1e-9);
+assert.ok(Math.abs(topup.end-5.45)<1e-9);
+
+// Unverified live EV load must not be treated as zero EV load or free power.
+slot=adapter.apply(base,{...cfg,smartWindows:[],evSchedule:[],liveEvGuard:true});
+assert.equal(slot.cheap,false);
+assert.equal(slot.gridHeadroomKWh,0);
+assert.equal(scheduler.replay(c,[slot],[3],[3]).steps[0].forced,0);
+slot=adapter.apply({...base,utc:'2026-10-27T00:00:00Z'},{
+ ...cfg,smartWindows:[],evSchedule:[],liveEvGuard:true
+});
+assert.equal(slot.cheap,true);
+assert.equal(scheduler.replay(c,[slot]).steps[0].chargeGrid,0);
+console.log('LIVE SMART ADVICE PASS: eligibility separate, household grid hold, bounded top-up and unknown-headroom guard');
