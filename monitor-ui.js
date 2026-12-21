@@ -19,6 +19,7 @@
       add(learningPanel,'p','Awaiting reconciled Fox and Octopus history. No household forecast available.');
       return;
     }
+    if(report.error){add(learningPanel,'p',report.error);return;}
     add(learningPanel,'p',report.fromDay+' to '+report.throughDay+' · UK calendar days · historical half-hour samples, not a prediction.');
     if(stale)add(learningPanel,'p','History refresh failed; displayed learning data may be stale.');
     const counts=report.counts||{};
@@ -33,6 +34,28 @@
       add(tile,'small',label);add(tile,'strong',String(value));add(tile,'span',note);
     }
     add(learningPanel,'p','Load is integrated from Fox power readings, checked against battery energy, third-party solar and Octopus meter totals. Known EV-charging intervals are excluded. Supplier-only samples remain provisional; they are not a verified EV-free household measurement.');
+    if(report.learningWindows){
+      add(learningPanel,'h3','Learning history');
+      add(learningPanel,'p','The normal profile uses up to 42 non-holiday dates; up to 365 days are examined. Confirmed holidays are skipped, not deleted. Missing measurements are never filled.');
+      const historyTiles=document.createElement('div');historyTiles.className='fox-daily-cost-grid';learningPanel.append(historyTiles);
+      for(const [days,label] of [[7,'Recent pattern'],[42,'Normal pattern'],[90,'Longer history'],[365,'Full-year history']]){
+        const w=report.learningWindows[String(days)];
+        if(!w)continue;
+        const tile=document.createElement('div');tile.className='fox-daily-cost-tile';historyTiles.append(tile);
+        add(tile,'small',days+' days · '+label);
+        add(tile,'strong',w.eligibleDays+' / '+days+' dates');
+        add(tile,'span',w.eligibleIntervals+' usable half-hours · '+w.availableNormalDays+' non-holiday calendar dates available');
+        if(w.validation&&Number.isFinite(w.validation.maeKwh))
+          add(tile,'span','Held-out error: '+w.validation.maeKwh.toFixed(3)+' kWh/slot · '+w.validation.comparedIntervals+' compared');
+      }
+      add(learningPanel,'h3','Holiday exclusions');
+      if(report.confirmedAbsences?.length){
+        for(const range of report.confirmedAbsences)add(learningPanel,'p',range.from+' to '+range.through+' inclusive · confirmed, excluded from household learning only');
+      }else add(learningPanel,'p','No confirmed holidays recorded.');
+      for(const range of report.possibleAbsences||[])
+        add(learningPanel,'p',range.fromDay+' to '+range.throughDay+' · sustained low consumption, possible absence; not excluded until confirmed.');
+      add(learningPanel,'p','Battery charging, export and financial records are unaffected. The annual profile is historical only; a seasonal forecast is not yet available.');
+    }
     const replay=report.validation;
     if(replay){
       add(learningPanel,'h3','Historical accuracy check');
@@ -92,7 +115,7 @@
     }
     const omissions=document.createElement('details');omissions.open=omissionsOpen;learningPanel.append(omissions);omissions.addEventListener('toggle',()=>{omissionsOpen=omissions.open;});
     add(omissions,'summary','Why readings were excluded');
-    for(const [key,label] of Object.entries({evObserved:'Ohme charging detected',evBilled:'Octopus EV-billed energy',missingMeterOrSupplier:'Missing meter or supplier records',unreconciledSupplier:'Supplier categories do not match meter',missingFox:'Missing Fox load or battery samples',unknownSolar:'Missing or inconsistent external solar',unbalancedEnergy:'Energy balance outside tolerance',clockChange:'Clock-change day (duplicate or missing local times)'})){
+    for(const [key,label] of Object.entries({evObserved:'Ohme charging detected',evBilled:'Octopus EV-billed energy',missingMeterOrSupplier:'Missing meter or supplier records',unreconciledSupplier:'Supplier categories do not match meter',missingFox:'Missing Fox load or battery samples',unknownSolar:'Missing or inconsistent external solar',unbalancedEnergy:'Energy balance outside tolerance',clockChange:'Clock-change day (duplicate or missing local times)',confirmedHoliday:'Confirmed holiday half-hours (household learning only)'})){
       add(omissions,'p',label+': '+(counts[key]||0));
     }
     if(report.ohmeUnconfirmed){
