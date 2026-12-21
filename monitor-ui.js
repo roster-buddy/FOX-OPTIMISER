@@ -10,7 +10,7 @@
   var learningPanel=document.createElement('section');
   learningPanel.id='foxHouseholdLearning';learningPanel.className='panel';learningPanel.hidden=true;
   if(main)main.append(learningPanel);else document.body.append(learningPanel);
-  var learningDetailsOpen=false;
+  var learningDetailsOpen=false,replayDetailsOpen=false,omissionsOpen=false,ohmeDetailsOpen=false;
   function renderLearning(report,stale=false){
     const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;};
     learningPanel.replaceChildren();
@@ -26,13 +26,51 @@
     for(const [label,value,note] of [
       ['Usable half-hours',report.eligibleIntervals+' / '+report.expectedIntervals,report.eligibleDays+' days with usable records'],
       ['Ohme corroborated',counts.ohmeCorroborated||0,'Fresh unplugged and near-zero power observations throughout the slot'],
-      ['Octopus only',counts.supplierOnly||0,'No EV-billed import; physical EV use not independently ruled out'],
+      ['No Ohme confirmation',counts.supplierOnly||0,'No EV-billed import; physical EV use not independently ruled out'],
       ['Profile coverage',(report.readySlots?.weekday||0)+'/48 weekday · '+(report.readySlots?.weekend||0)+'/48 weekend','Minimum 5 weekday / 3 weekend samples per clock slot']
     ]){
       const tile=document.createElement('div');tile.className='fox-daily-cost-tile';tiles.append(tile);
       add(tile,'small',label);add(tile,'strong',String(value));add(tile,'span',note);
     }
     add(learningPanel,'p','Load is integrated from Fox power readings, checked against battery energy, third-party solar and Octopus meter totals. Known EV-charging intervals are excluded. Supplier-only samples remain provisional; they are not a verified EV-free household measurement.');
+    const replay=report.validation;
+    if(replay){
+      add(learningPanel,'h3','Historical accuracy check');
+      add(learningPanel,'p','Training: '+(replay.trainThrough?replay.trainFrom+' to '+replay.trainThrough:'insufficient earlier history')+' · test: '+replay.testFrom+' to '+replay.testThrough+'. The test days were not used to train this profile.');
+      const fmt=(v,unit=' kWh')=>Number.isFinite(v)?v.toFixed(3)+unit:'Awaiting data';
+      const checkTiles=document.createElement('div');checkTiles.className='fox-daily-cost-grid';learningPanel.append(checkTiles);
+      for(const [label,value,note] of [
+        ['Test coverage',replay.comparedIntervals+' / '+replay.expectedIntervals,replay.eligibleIntervals+' eligible · '+replay.completeDays+' complete days'],
+        ['Average half-hour error',fmt(replay.maeKwh),'Absolute error against recorded candidate load'],
+        ['Flat-profile error',fmt(replay.baselineMaeKwh),'Benchmark: one median per weekday/weekend category'],
+        ['Average bias',fmt(replay.biasKwh),'Positive = profile overestimates; negative = underestimates']
+      ]){
+        const tile=document.createElement('div');tile.className='fox-daily-cost-tile';checkTiles.append(tile);
+        add(tile,'small',label);add(tile,'strong',String(value));add(tile,'span',note);
+      }
+      if(replay.comparedIntervals>0){
+        add(learningPanel,'p','Compared energy: recorded '+fmt(replay.actualKwh)+' · profile '+fmt(replay.profileKwh)+' · absolute error '+(Number.isFinite(replay.absoluteErrorPercent)?replay.absoluteErrorPercent.toFixed(1)+'% of compared energy':'unavailable')+'. '+replay.ohmeCorroborated+' test intervals corroborated by Ohme. Unmatched half-hours are excluded from both totals.');
+        if(Number.isFinite(replay.maeKwh)&&Number.isFinite(replay.baselineMaeKwh)){
+          const result=replay.maeKwh<replay.baselineMaeKwh?'lower':replay.maeKwh>replay.baselineMaeKwh?'higher':'equal';
+          add(learningPanel,'p','Time-of-day profile error was '+result+' than the flat benchmark on the matched test readings. This is a historical comparison, not proof of future accuracy or physical EV exclusion.');
+        }
+      }
+      const breakdown=document.createElement('details');breakdown.open=replayDetailsOpen;learningPanel.append(breakdown);breakdown.addEventListener('toggle',()=>{replayDetailsOpen=breakdown.open;});add(breakdown,'summary','Accuracy by test day');
+      const wrap=document.createElement('div');wrap.style.overflowX='auto';breakdown.append(wrap);
+      const table=document.createElement('table');table.style.cssText='width:100%;min-width:540px;border-collapse:collapse';wrap.append(table);
+      const heading=table.createTHead().insertRow();
+      for(const label of ['Date','Compared','Recorded kWh','Profile kWh','Mean error kWh']){
+        const th=add(heading,'th',label);th.style.cssText='text-align:left;padding:6px';
+      }
+      const body=table.createTBody();
+      for(const d of replay.days||[]){
+        const row=body.insertRow();
+        for(const value of [d.day,d.comparedIntervals+'/'+d.expectedIntervals,fmt(d.actualKwh,''),fmt(d.profileKwh,''),fmt(d.maeKwh,'')]){
+          const cell=row.insertCell();cell.textContent=String(value);cell.style.padding='6px';
+        }
+      }
+      add(breakdown,'p','Only matching half-hours are compared. Partial-day sums are not full-day household consumption.');
+    }
     const details=document.createElement('details');details.open=learningDetailsOpen;learningPanel.append(details);
     details.addEventListener('toggle',()=>{learningDetailsOpen=details.open;});
     add(details,'summary','Historical profile by time of day');
@@ -52,10 +90,18 @@
         const cell=row.insertCell();cell.textContent=String(value);cell.style.padding='6px';
       }
     }
-    const omissions=document.createElement('details');learningPanel.append(omissions);
+    const omissions=document.createElement('details');omissions.open=omissionsOpen;learningPanel.append(omissions);omissions.addEventListener('toggle',()=>{omissionsOpen=omissions.open;});
     add(omissions,'summary','Why readings were excluded');
     for(const [key,label] of Object.entries({evObserved:'Ohme charging detected',evBilled:'Octopus EV-billed energy',missingMeterOrSupplier:'Missing meter or supplier records',unreconciledSupplier:'Supplier categories do not match meter',missingFox:'Missing Fox load or battery samples',unknownSolar:'Missing or inconsistent external solar',unbalancedEnergy:'Energy balance outside tolerance',clockChange:'Clock-change day (duplicate or missing local times)'})){
       add(omissions,'p',label+': '+(counts[key]||0));
+    }
+    if(report.ohmeUnconfirmed){
+      const ohme=document.createElement('details');ohme.open=ohmeDetailsOpen;learningPanel.append(ohme);ohme.addEventListener('toggle',()=>{ohmeDetailsOpen=ohme.open;});
+      add(ohme,'summary','Why Ohme could not corroborate readings');
+      for(const [key,label] of Object.entries({noSnapshots:'No saved Ohme snapshots',missingOhmeState:'Missing/unavailable Ohme state or power',staleOhmeState:'Ohme state or power not fresh',notUnplugged:'Not consistently unplugged at near-zero power',snapshotGap:'Unplugged observations too far apart'})){
+        add(ohme,'p',label+': '+(report.ohmeUnconfirmed[key]||0));
+      }
+      add(ohme,'p','These are reasons for unconfirmed EV absence among usable readings, not additional exclusions or proof of EV charging.');
     }
     add(learningPanel,'p','No daily demand forecast, SOC forecast or battery instructions are generated from this profile yet.');
   }
