@@ -26,7 +26,7 @@ ASSUMPTIONS = [
     'Supplier EV-billed intervals or intervals with observed Ohme charging receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
-    'Known Charge Pack rewards are added once on their provider posting date, including dates with missing energy data. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
+    'Posted Charge Pack rewards and redeemed points are added once on their provider posting date; unissued credits are provisional and separately identified. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
     'All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 
@@ -111,6 +111,8 @@ def aggregate(days):
                 rewardDays=sum(d.get('rewardCount',0)>0 for d in used),
                 rewardCount=sum(d.get('rewardCount',0) for d in used),
                 chargePackRewardGbp=sum(d.get('chargePackRewardGbp',0) for d in days),
+                octopointsCreditGbp=sum(d.get('octopointsCreditGbp',0) for d in days),
+                pendingCreditGbp=sum(d.get('pendingCreditGbp',0) for d in days),
                 exportIntervals=sum(d['exportIntervals'] for d in used),
                 uncertainRateIntervals=sum(d['uncertainRateIntervals'] for d in used),
                 missingRateIntervals=sum(d['missingRateIntervals'] for d in used),
@@ -126,15 +128,17 @@ def aggregate(days):
 
 
 def report(db, history, now, ohme_evidence=None):
-    last = finance.london_date(now)
+    today = finance.london_date(now)
+    last = today
     if finance.boundary(last)>now:
         last -= timedelta(days=1)
     first = finance.INSTALLATION
     days = []
     rewards={}
-    for item in history.get('billCredits',[]):
-        if item.get('kind')=='charge-pack' and math.isfinite(item['gbp']):
-            rewards.setdefault(item['day'],[]).append(item['gbp'])
+    for pending,key in ((False,'billCredits'),(True,'pendingBillCredits')):
+        for item in history.get(key,[]):
+            if item.get('kind') in ('charge-pack','octopoints') and math.isfinite(item['gbp']):
+                rewards.setdefault(item['day'],[]).append((item['kind'],item['gbp'],pending))
     if last >= first:
         start, end = finance.boundary(first-timedelta(days=1)), finance.boundary(last)
         windows = {}
@@ -149,12 +153,13 @@ def report(db, history, now, ohme_evidence=None):
         outgoing = finance.index(history['streams']['gridExport'])
         prices = finance.index(history['tariffs']['export'])
         day = first
-        while day<=last:
+        while day<=last or (day==today and day.isoformat() in rewards):
+            credit_only=day>last
             lo, hi = finance.boundary(day-timedelta(days=1)), finance.boundary(day)
             rows = []
             export_values=[]
             fox_count=import_count=export_count=estimate_count=0
-            for t in range(lo,hi,1800):
+            for t in range(lo,hi if not credit_only else lo,1800):
                 out,price=outgoing.get(t),prices.get(t)
                 incoming_row,estimate=incoming.get(t),estimates.get(t)
                 end_ms=(t+1800)*1000
@@ -174,10 +179,13 @@ def report(db, history, now, ohme_evidence=None):
                                     incoming.get(t),out,price,estimates.get(t),rates,t in ev_slots,t in smart_slots,t in max_slots)
                 if result is not None:
                     rows.append(result)
-            expected = (hi-lo)//1800
+            expected = 0 if credit_only else (hi-lo)//1800
             solar_known = sum(r['solarKnown'] for r in rows)
             reward_lines=rewards.get(day.isoformat(),[])
-            reward=sum(reward_lines)
+            reward=sum(value for _,value,_ in reward_lines)
+            pack=sum(value for kind,value,_ in reward_lines if kind=='charge-pack')
+            points=sum(value for kind,value,_ in reward_lines if kind=='octopoints')
+            pending=sum(value for _,value,unissued in reward_lines if unissued)
             available=bool(rows or export_values or reward_lines)
             totals={k:sum(r[k] for r in rows) if available else None for k in FIELDS}
             if available:
@@ -188,14 +196,14 @@ def report(db, history, now, ohme_evidence=None):
             days.append(dict(day=day.isoformat(),expectedIntervals=expected,matchedIntervals=len(rows),
                              exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
                              meterExportIntervals=export_count,supplierIntervals=estimate_count,
-                             rewardCount=len(reward_lines),chargePackRewardGbp=reward,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
+                             rewardCount=len(reward_lines),chargePackRewardGbp=pack,octopointsCreditGbp=points,pendingCreditGbp=pending,creditOnly=credit_only,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
                              solarKnownIntervals=solar_known,evBilledIntervals=sum(r['evBilled'] for r in rows),
                              evObservedIntervals=sum(r['evObserved'] for r in rows),
                              regularCheapIntervals=sum(r['regularCheap'] for r in rows),
                              smartCheapIntervals=sum(r['smartCheap'] for r in rows),
                              peakTariffIntervals=sum(r['peakTariff'] for r in rows),
                              maxChargeIntervals=sum(r['maxObserved'] for r in rows),
-                             complete=len(rows)==expected and len(export_values)==expected and uncertain==0,
+                             complete=not credit_only and len(rows)==expected and len(export_values)==expected and uncertain==0,
                              **totals))
             day += timedelta(days=1)
     months = sorted({d['day'][:7] for d in days},reverse=True)

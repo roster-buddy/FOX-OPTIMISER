@@ -80,8 +80,11 @@ def daily_meter(history, now):
             continue
         standing_by_day.setdefault(d,[]).append(item['gbp'])
     credits_by_day = {}
+    pending_by_day = {}
     for item in history.get('billCredits',[]):
-        credits_by_day[item['day']] = credits_by_day.get(item['day'],0)+item['gbp']
+        credits_by_day[(item['day'],item['kind'])] = credits_by_day.get((item['day'],item['kind']),0)+item['gbp']
+    for item in history.get('pendingBillCredits',[]):
+        pending_by_day[item['day']]=pending_by_day.get(item['day'],0)+item['gbp']
     last = london_date(now)
     if boundary(last) > now:
         last -= timedelta(days=1)
@@ -112,7 +115,11 @@ def daily_meter(history, now):
         row['exportVs12pGbp'] = out-BASELINE_GBP*row['export']['kwh'] if out is not None else None
         standing=standing_by_day.get(row['day'],[])
         row['standingGbp']=standing[0] if len(standing)==1 else None
-        row['chargePackCreditGbp']=credits_by_day.get(row['day'])
+        row['chargePackCreditGbp']=credits_by_day.get((row['day'],'charge-pack'))
+        row['octopointsCreditGbp']=credits_by_day.get((row['day'],'octopoints'))
+        credit_values=[row[k] for k in ('chargePackCreditGbp','octopointsCreditGbp') if row[k] is not None]
+        row['accountCreditGbp']=sum(credit_values) if credit_values else None
+        row['pendingAccountCreditGbp']=pending_by_day.get(row['day'])
         # Supplier estimates remain distinct from the verified P&L and never
         # populate measured device streams or the battery cost ledger.
         supplier=supplier_range(estimates,start,end)
@@ -124,7 +131,7 @@ def daily_meter(history, now):
         net=out-selected_import if selected_import is not None and out is not None else None
         # Include exactly the known rewards posted on this calendar date. Unknown
         # rewards are not inferred, even before a tariff change.
-        credit=row['chargePackCreditGbp']
+        credit=row['accountCreditGbp']
         row['knownCreditIncludedGbp']=(credit if credit is not None else 0.0) if net is not None else None
         row['netEnergyWithKnownCreditsGbp']=net+row['knownCreditIncludedGbp'] if net is not None else None
         standing_used=row['standingGbp'] if row['standingGbp'] is not None else estimated_standing
@@ -138,7 +145,7 @@ def daily_meter(history, now):
 
 def summarize(days):
     result = dict(days=len(days))
-    for key in ('pnlGbp','exportVs12pGbp','standingGbp','chargePackCreditGbp','estimatedStandingGbp','knownCreditIncludedGbp','netEnergyWithKnownCreditsGbp','netWithStandingAndCreditsGbp','standingUsedGbp'):
+    for key in ('pnlGbp','exportVs12pGbp','standingGbp','chargePackCreditGbp','octopointsCreditGbp','accountCreditGbp','pendingAccountCreditGbp','estimatedStandingGbp','knownCreditIncludedGbp','netEnergyWithKnownCreditsGbp','netWithStandingAndCreditsGbp','standingUsedGbp'):
         vals = [d[key] for d in days if d[key] is not None]
         result[key] = sum(vals) if vals else None
         result[key+'Days'] = len(vals)
@@ -150,8 +157,8 @@ def summarize(days):
     result['supplierEstimate']['intervals']=sum(d['supplierEstimate']['intervals'] for d in days)
     result['estimatedNetDays']=sum(d['netWithStandingAndCreditsGbp'] is not None and d['netCostContainsEstimate'] for d in days)
     result['creditsIncludedInNetWithStandingGbp']=sum(d['knownCreditIncludedGbp'] for d in days if d['netWithStandingAndCreditsGbp'] is not None)
-    result['creditsOutsideNetWithStandingGbp']=(round(result['chargePackCreditGbp']-result['creditsIncludedInNetWithStandingGbp'],2)
-                                                if result['chargePackCreditGbp'] is not None else None)
+    result['creditsOutsideNetWithStandingGbp']=(round(result['accountCreditGbp']-result['creditsIncludedInNetWithStandingGbp'],2)
+                                                if result['accountCreditGbp'] is not None else None)
     for direction in ('import','export'):
         vals = [d[direction]['gbp'] for d in days if d[direction]['gbp'] is not None]
         energies = [d[direction]['kwh'] for d in days if d[direction]['kwh'] is not None]
@@ -195,7 +202,7 @@ def report(history, now):
                 months=[dict(month=m, **summarize([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=summarize(days), baselinePence=12, targetGbp=4800,
                 statements=reconcile_statements(history),creditConflicts=history.get('creditConflicts',[]),
-                credits=dict(gbp=summarize(days)['chargePackCreditGbp'], reason='Known dated Charge Pack rewards are included in matched-day net results; no rewards are projected after switching tariffs. Missing credit records are not final bill evidence.'),
+                credits=dict(gbp=summarize(days)['accountCreditGbp'], pendingGbp=summarize(days)['pendingAccountCreditGbp'], reason='Issued Charge Pack and redeemed points credits are included on matched days; posted unissued credits are separate and not included in net bill costs.'),
                 battery=dict(verifiedSavingsGbp=None, remainingGbp=None,
                              knownChargePackRewardsGbp=summarize(days)['chargePackCreditGbp'],
                              reason='House-only flows, verified battery charge costs and opening energy inventory are not yet available.'))

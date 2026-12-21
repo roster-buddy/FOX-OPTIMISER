@@ -1,15 +1,14 @@
-"""Optional read-only finalised Charge Pack reward recovery.
+"""Read-only posted Octopus account credits, with separate issued/pending states.
 
-Provider transaction IDs remain local. Statement lines remain immutable.
-On a date with statement evidence, only extend it if every statement amount
-is matched by the provider's transaction multiset. Conflicts are surfaced,
-not double-counted. Unknown titles and unissued/reversed entries are ignored.
+Recognise only explicit Charge Pack rewards and redeemed points. Reversed or
+held entries never count. Reconcile statement evidence by category/date/amount.
 """
 from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
 import accounting
 
+TITLES={'charge pack reward':'charge-pack','points redeemed for account credit':'octopoints'}
 QUERY='''query($account:String!,$cursor:String){
  account(accountNumber:$account){transactions(first:100,after:$cursor){
  edges{node{__typename ... on Credit{id postedDate title amount isIssued isReversed isHeld}}}
@@ -19,7 +18,6 @@ QUERY='''query($account:String!,$cursor:String){
 
 
 def read_transactions(request,token,account,earliest):
-    """No account data other than explicitly titled credit lines is retained."""
     cursor=None
     seen=set()
     entries={}
@@ -29,7 +27,8 @@ def read_transactions(request,token,account,earliest):
         for edge in conn['edges']:
             item=edge['node']
             title=item.get('title')
-            if item.get('__typename')!='Credit' or not isinstance(title,str) or title.strip().casefold()!='charge pack reward':
+            kind=TITLES.get(title.strip().casefold()) if isinstance(title,str) else None
+            if item.get('__typename')!='Credit' or kind is None:
                 continue
             day=item['postedDate']
             value=item['amount']
@@ -41,8 +40,8 @@ def read_transactions(request,token,account,earliest):
                 continue
             if not all(isinstance(item.get(k),bool) for k in ('isIssued','isReversed','isHeld')):
                 raise ValueError('Unknown credit validity')
-            active=item['isIssued'] and not item['isReversed'] and not item['isHeld']
-            row=(ident,day,abs(value),int(active))
+            status='excluded' if item['isReversed'] or item['isHeld'] else 'issued' if item['isIssued'] else 'pending'
+            row=(ident,day,kind,abs(value),status)
             if ident in entries and entries[ident]!=row:
                 raise ValueError('Conflicting reward transaction')
             entries[ident]=row
@@ -56,31 +55,45 @@ def read_transactions(request,token,account,earliest):
     return list(entries.values())
 
 
-def save(db,rows):
+def save(db,rows,*,snapshot=False):
     accounting.initialize(db)
-    db.executemany('INSERT OR REPLACE INTO kraken_reward_credits VALUES (?,?,?,?)',rows)
+    # Preserve the legacy table for safe upgrades. A new record supersedes any
+    # legacy row with the same provider ID, including a reversal or held status.
+    converted=[(r[0],r[1],'charge-pack',r[2],'issued' if r[3] else 'excluded')
+               if len(r)==4 else r for r in rows]
+    if snapshot:
+        # A successful full history fetch supersedes previously provisional entries.
+        # If a pending credit disappears, stop counting it until it is returned.
+        db.execute("UPDATE kraken_account_credits SET status='excluded' WHERE status='pending'")
+    db.executemany('INSERT OR REPLACE INTO kraken_account_credits VALUES (?,?,?,?,?)',converted)
 
 
 def merge(manual,transactions):
-    """Compare multiplicity of equal dated amounts; don't add manual + API twice."""
+    """Return issued, pending and conflicts. Statement evidence counts once."""
     by_manual=defaultdict(Counter)
-    by_provider=defaultdict(Counter)
+    issued=defaultdict(Counter)
+    pending=defaultdict(Counter)
     for day,kind,gbp in manual:
-        by_manual[day][Decimal(str(gbp))*100]+=1
-    for day,pence in transactions:
-        by_provider[day][pence]+=1
-    lines=[]
+        by_manual[(day,kind)][Decimal(str(gbp))*100]+=1
+    for day,kind,pence,status in transactions:
+        if status=='issued':
+            issued[(day,kind)][pence]+=1
+        elif status=='pending':
+            pending[(day,kind)][pence]+=1
+    confirmed_lines=[]
+    pending_lines=[]
     conflicts=[]
-    for day in sorted(set(by_manual)|set(by_provider)):
-        a,b=by_manual[day],by_provider[day]
-        if a and b and a-b:
-            # No proof that differently-valued rows are separate. Retain only the
-            # documented statement rows for this date until reconciled.
-            conflicts.append(dict(day=day,statementGbp=float(sum(k*v for k,v in a.items())/100),
-                                  apiGbp=float(sum(k*v for k,v in b.items())/100)))
-            merged=a
+    for day,kind in sorted(set(by_manual)|set(issued)|set(pending)):
+        a,b,c=by_manual[(day,kind)],issued[(day,kind)],pending[(day,kind)]
+        if a and (b or c) and a-(b+c):
+            conflicts.append(dict(day=day,kind=kind,statementGbp=float(sum(k*v for k,v in a.items())/100),
+                                  apiGbp=float(sum(k*v for k,v in (b+c).items())/100)))
+            confirmed,unissued=a,Counter()
         else:
-            merged=a|b
-        for pence,count in sorted(merged.items()):
-            lines.extend(dict(day=day,kind='charge-pack',gbp=float(pence/100)) for _ in range(count))
-    return lines,conflicts
+            confirmed=a|b
+            # A documented statement line can finalise a matching pending credit.
+            unissued=c-(a-b)
+        for target,values in ((confirmed_lines,confirmed),(pending_lines,unissued)):
+            for pence,count in sorted(values.items()):
+                target.extend(dict(day=day,kind=kind,gbp=float(pence/100)) for _ in range(count))
+    return confirmed_lines,pending_lines,conflicts

@@ -47,12 +47,13 @@ function render(){
  const recovery=root.FoxCalendarPnl?.getRecovery?.(selected);
  refs.card.dataset.pnl=Number.isFinite(recovery?.recoveryGbp)?(recovery.recoveryGbp>0?'profit':recovery.recoveryGbp<0?'loss':'even'):'missing';
  refs.recoveryTitle.textContent=Number.isFinite(recovery?.recoveryGbp)?'Estimated recovery · '+cash(recovery.recoveryGbp):'Investment recovery · awaiting readings';
- refs.recoveryDetail.textContent=recovery?
+ const credits=recovery?'Posted Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+' · Redeemed Octopoints '+cash(recovery.octopointsCreditGbp??0)+(recovery.pendingCreditGbp?' · Includes '+cash(recovery.pendingCreditGbp)+' awaiting issue (provisional)':''):'';
+ refs.recoveryDetail.textContent=recovery?.creditOnly?credits+' · Credits only; energy accounting day not complete.':recovery?
   'Battery to household '+recovery.batteryHouseKwh.toFixed(2)+' kWh · tariff cost avoided '+cash(recovery.batteryHouseGrossGbp)+
   (Number.isFinite(recovery.batteryHousePeakKwh)&&Number.isFinite(recovery.batteryHouseCheapKwh)?' (peak '+recovery.batteryHousePeakKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHousePeakGbp)+'; cheap '+recovery.batteryHouseCheapKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHouseCheapGbp)+')':'')+
   ' · Separate direct solar to household (not in recovery) '+cash(recovery.solarHouseGrossGbp)+
   ' · Total metered export '+cash(recovery.exportGbp)+
-  ' · Recorded Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+
+  ' · '+credits+
   ' · Less estimated grid charging '+recovery.gridChargeKwh.toFixed(2)+' kWh / '+cash(recovery.gridChargeCostGbp)+
   ' · '+recovery.matchedIntervals+'/'+recovery.expectedIntervals+' matched battery half-hours; '+(recovery.exportIntervals??recovery.matchedIntervals)+' priced export intervals; '+(recovery.uncertainRateIntervals??0)+' unconfirmed or missing tariff intervals; '+(recovery.smartCheapIntervals??0)+' Ohme-confirmed extra cheap half-hours. EV-billed or observed charging household benefit excluded.':
   'No matched battery, meter and tariff data. Actual electricity costs below remain separate.';

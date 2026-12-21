@@ -42,14 +42,14 @@ function monthBenefits(reports,year,month){
 }
 function recoverySummary(reports,year,month){
  const days=new Date(Date.UTC(year,month+1,0)).getUTCDate();
- let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,count=0,complete=0;
+ let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,points=0,pending=0,count=0,complete=0;
  for(let day=1;day<=days;day++){
   const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   const r=reports.get(key);if(!r||!Number.isFinite(r.recoveryGbp))continue;
   net+=r.recoveryGbp;house+=r.batteryHouseGrossGbp;solar+=r.solarHouseGrossGbp;
-  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;count++;if(r.complete)complete++;
+  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;points+=r.octopointsCreditGbp??0;pending+=r.pendingCreditGbp??0;count++;if(r.complete)complete++;
  }
- return {net:count?net:null,house,solar,exports,charge,rewards,count,complete,days};
+ return {net:count?net:null,house,solar,exports,charge,rewards,points,pending,count,complete,days};
 }
 const api={dayResult,monthSummary,monthBenefits,recoverySummary};
 if(node){module.exports=api;return;}
@@ -73,7 +73,7 @@ function render(){
  if(s.count){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
   extra.textContent='Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
-   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Recorded Charge Pack rewards '+cash(s.rewards)+'.';
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Redeemed Octopoints '+cash(s.points)+(s.pending?' · Includes '+cash(s.pending)+' awaiting issue (provisional).':'.');
   summary.append(extra);
  }
  const offset=(new Date(year,month,1).getDay()+6)%7;
@@ -83,8 +83,8 @@ function render(){
   const amount=cell.children[1];if(!amount)continue;
   const row=recovery.get(key),value=Number.isFinite(row?.recoveryGbp)?row.recoveryGbp:null;
   cell.dataset.pnl=state(value);amount.className='fox-day-pnl';
-  amount.textContent=value===null?'Awaiting readings':(row.complete?'':'~')+(value>0?'+':'')+cash(value);
-  const label=value===null?'Investment recovery unavailable':(row.complete?'Estimated recovery ':'Partial estimated recovery ')+cash(value);
+  amount.textContent=value===null?'Awaiting readings':(row.complete&&!row.pendingCreditGbp?'':'~')+(value>0?'+':'')+cash(value);
+  const label=value===null?'Investment recovery unavailable':(row.complete&&!row.pendingCreditGbp?'Estimated recovery ':'Partial estimated recovery ')+cash(value)+(row.creditOnly?' · Credits only; energy day unfinished':'')+(row.pendingCreditGbp?' · Includes '+cash(row.pendingCreditGbp)+' awaiting issue':'');
   cell.title=key+' · '+label+' · Open Happy Hour / Octopus sessions';
   cell.setAttribute('aria-label',key+', '+label+'. Open Happy Hour and Octopus sessions');
  }
@@ -97,7 +97,7 @@ function setup(){
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
- const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: estimated recovery · Red: estimated loss · ~ partial estimate · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
+ const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: estimated recovery · Red: estimated loss · ~ partial or provisional estimate · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
  const actual=document.getElementById('foxActualCosts');if(actual&&actual.parentElement===calendar.parentElement)actual.before(calendar);
  const original=v4RenderCalendar;
  v4RenderCalendar=function(...args){original(...args);render();};

@@ -28,12 +28,13 @@ function setup(){
  ' <div><small>Estimated recovery · current month</small><strong id="foxPaybackMonth">—</strong></div>',
  ' <div><small>Battery household avoided cost · cumulative</small><strong id="foxPaybackHouse">—</strong></div>',
  ' <div><small>Export earnings · cumulative</small><strong id="foxPaybackExport">—</strong></div>',
- ' <div><small>Recorded Charge Pack rewards · cumulative</small><strong id="foxPaybackRewards">—</strong></div>',
+ ' <div><small>Posted Charge Pack rewards · cumulative</small><strong id="foxPaybackRewards">—</strong></div>',
+ ' <div><small>Redeemed Octopoints · cumulative</small><strong id="foxPaybackPoints">—</strong></div>',
  ' <div><small>Grid battery charging cost · cumulative</small><strong id="foxPaybackCharge">—</strong></div>',
  '</div>',
- '<p class="note">Combined return = battery household cost avoided + all priced actual export earnings + recorded Charge Pack rewards − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
+ '<p class="note">Combined return = battery household cost avoided + all priced actual export earnings + posted Charge Pack rewards + redeemed Octopoints − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
  '<p id="foxPaybackSeasonStatus" class="note">Break-even learning will resume after coverage and estimate accuracy are validated.</p>',
- '<p class="note">Partial data may omit battery costs or benefits; priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Recorded Charge Pack rewards count once on their posting dates; no future rewards are assumed. Actual bills remain separate.</p></details>'
+ '<p class="note">Partial data may omit battery costs or benefits; priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Posted Charge Pack and redeemed-points credits count once on their posting dates. Credits awaiting issue are provisional and excluded from issued bill credits. No future rewards are assumed. Actual bills remain separate.</p></details>'
  ].join('');
  const heading=actual.querySelector('h2');
  if(heading)heading.after(box);else actual.prepend(box);
@@ -44,12 +45,13 @@ function setup(){
   const sum=(list,...keys)=>list.reduce((n,r)=>n+keys.reduce((m,k)=>m+(r[k]??0),0),0);
   const total=sum(rows,'recoveryGbp'),month=rows.filter(r=>r.day.startsWith(ukDay().slice(0,7)));
   const latest=rows.at(-1), pct=Math.max(0,Math.min(100,total/target*100));
-  get('foxPaybackToday').textContent=latest?money(latest.recoveryGbp)+' · '+latest.day:'Awaiting readings';
+  get('foxPaybackToday').textContent=latest?money(latest.recoveryGbp)+' · '+latest.day+(latest.creditOnly?' · credits only':''):'Awaiting readings';
   get('foxPaybackMonth').textContent=month.length?money(sum(month,'recoveryGbp')):'Awaiting readings';
   get('foxPaybackSaved').textContent=rows.length?money(total):'Awaiting readings';
   get('foxPaybackHouse').textContent=rows.length?money(sum(rows,'batteryHouseGrossGbp')):'Awaiting readings';
   get('foxPaybackExport').textContent=rows.length?money(sum(rows,'exportGbp')):'Awaiting readings';
   get('foxPaybackRewards').textContent=rows.length?money(sum(rows,'chargePackRewardGbp')):'Awaiting readings';
+  get('foxPaybackPoints').textContent=rows.length?money(sum(rows,'octopointsCreditGbp')):'Awaiting readings';
   get('foxPaybackCharge').textContent=rows.length?money(sum(rows,'gridChargeCostGbp')):'Awaiting readings';
   get('foxPaybackRemaining').textContent=money(Math.max(0,target-total));
   get('foxPaybackFill').style.width=pct.toFixed(1)+'%';
@@ -57,7 +59,7 @@ function setup(){
   progress.setAttribute('aria-valuetext',rows.length?pct.toFixed(1)+'% estimated recovered':'Awaiting readings');
   get('foxPaybackDate').textContent='Learning…';
   get('foxPaybackStatus').textContent=rows.length?
-   rows.length+' recorded dates · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Forecast paused pending validation.':
+   rows.length+' recorded dates · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. '+(sum(rows,'pendingCreditGbp')>0?'Includes '+money(sum(rows,'pendingCreditGbp'))+' in credits awaiting issue (provisional). ':'')+'Forecast paused pending validation.':
    'Awaiting battery estimates, priced meter exports or recorded rewards. No forecast yet.';
  }
  doc.addEventListener('fox:investment-recovery-updated',render);
