@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 import json
 import math
-from statistics import median
+from statistics import median, mean
 
 import financial_adapter as finance
 from foxcloud_samples import integrate, MAX_GAP
@@ -11,6 +11,7 @@ from investment_recovery import covered
 from tariff_policy import observed_charging_slots
 
 WINDOW_DAYS = 42
+HOLDOUT_DAYS = 7
 MIN_SAMPLES = {'weekday': 5, 'weekend': 3}
 OHME_GAP = 180
 METRICS = ('load', 'charge', 'discharge', 'meter2')
@@ -63,7 +64,7 @@ def fresh(reading, t):
         return False
 
 
-def unplugged_evidence(db, start, end):
+def unplugged_evidence(db, start, end, diagnostics=None):
     """Corroborate no EV with sustained fresh unplugged/zero-power snapshots.
 
     Missing/stale snapshots do not count as absence. Never convert a gap
@@ -71,27 +72,99 @@ def unplugged_evidence(db, start, end):
     """
     groups = {}
     for t, payload in db.execute('SELECT time,payload FROM snapshots WHERE time>=? AND time<? ORDER BY time', (start,end)):
-        valid = False
+        reason = 'missingOhmeState'
         try:
             data = json.loads(payload)
             r = data['readings']
             power, status = r.get('ev_power', {}), r.get('ev_status', {})
             scale = {'w': .001, 'kw': 1}.get(str(power.get('unit')).lower())
             value = power.get('value')
-            valid = bool(data.get('connected') and fresh(status,t) and fresh(power,t)
-                         and status.get('value') == 'unplugged' and scale is not None
-                         and nonnegative(value) and value*scale <= .05)
+            if data.get('connected') and status.get('value') is not None and scale is not None and nonnegative(value):
+                if not fresh(status,t) or not fresh(power,t):
+                    reason = 'staleOhmeState'
+                elif status.get('value') != 'unplugged' or value*scale > .05:
+                    reason = 'notUnplugged'
+                else:
+                    reason = None
         except (KeyError, TypeError, ValueError, AttributeError):
             pass
-        groups.setdefault(int(t//1800)*1800, []).append((t, valid))
+        groups.setdefault(int(t//1800)*1800, []).append((t, reason))
     result = set()
     for slot, observations in groups.items():
-        if not all(valid for _,valid in observations):
+        failed = {reason for _,reason in observations if reason}
+        if failed:
+            # One reason per slot; never infer absence from stale data.
+            if diagnostics is not None:
+                diagnostics[slot] = next(k for k in ('notUnplugged','staleOhmeState','missingOhmeState') if k in failed)
             continue
         times = [t for t,_ in observations]
         if all(b-a <= OHME_GAP for a,b in zip([slot]+times, times+[slot+1800])):
             result.add(slot)
+        elif diagnostics is not None:
+            diagnostics[slot] = 'snapshotGap'
     return result
+
+
+def validation(observations, first, today):
+    """Hold out the last seven completed civil days; never train on them.
+
+    All comparisons use exactly the same eligible observed slots. A flat
+    weekday/weekend median is the naive benchmark. No missing energy is filled.
+    """
+    cutoff = max(first, today-timedelta(days=HOLDOUT_DAYS))
+    training = {kind: [[] for _ in range(48)] for kind in MIN_SAMPLES}
+    holdout = []
+    for day,kind,i,value,checked in observations:
+        if day < cutoff:
+            training[kind][i].append(value)
+        else:
+            holdout.append((day,kind,i,value,checked))
+    naive = {kind: median([v for slot in bins for v in slot]) if any(bins) else None
+             for kind,bins in training.items()}
+    shaped = {kind: [median(slot) if len(slot)>=MIN_SAMPLES[kind] else None for slot in bins]
+              for kind,bins in training.items()}
+    comparisons = []
+    for day,kind,i,value,checked in holdout:
+        prediction = shaped[kind][i]
+        if prediction is not None and naive[kind] is not None:
+            comparisons.append((day,kind,value,prediction,naive[kind],checked))
+
+    def metrics(items):
+        n = len(items)
+        if not n:
+            return dict(comparedIntervals=0, ohmeCorroborated=0, actualKwh=None,
+                        profileKwh=None, maeKwh=None, baselineMaeKwh=None, biasKwh=None,
+                        absoluteErrorPercent=None)
+        actual = sum(r[2] for r in items)
+        predicted = sum(r[3] for r in items)
+        error = sum(abs(r[3]-r[2]) for r in items)
+        return dict(comparedIntervals=n,ohmeCorroborated=sum(r[5] for r in items),
+                    actualKwh=actual,profileKwh=predicted,maeKwh=error/n,
+                    baselineMaeKwh=mean(abs(r[4]-r[2]) for r in items),
+                    biasKwh=(predicted-actual)/n,
+                    absoluteErrorPercent=100*error/actual if actual>0 else None)
+
+    days = []
+    day = cutoff
+    while day < today:
+        daily = metrics([r for r in comparisons if r[0]==day])
+        expected = (finance.civil_start(day+timedelta(days=1))-finance.civil_start(day))//1800
+        days.append(dict(day=day.isoformat(),expectedIntervals=expected,
+                         eligibleIntervals=sum(r[0]==day for r in holdout),
+                         complete=daily['comparedIntervals']==expected,**daily))
+        day += timedelta(days=1)
+    return dict(quality='historical_replay_only', trainFrom=first.isoformat(),
+                trainThrough=(cutoff-timedelta(days=1)).isoformat() if cutoff>first else None,
+                testFrom=cutoff.isoformat(), testThrough=(today-timedelta(days=1)).isoformat(),
+                trainingDays=(cutoff-first).days,
+                trainingIntervals=sum(len(slot) for bins in training.values() for slot in bins),
+                expectedIntervals=sum(d['expectedIntervals'] for d in days),
+                eligibleIntervals=len(holdout),
+                completeDays=sum(d['complete'] for d in days),
+                byKind={kind:dict(eligibleIntervals=sum(r[1]==kind for r in holdout),
+                                 **metrics([r for r in comparisons if r[1]==kind]))
+                        for kind in MIN_SAMPLES},
+                days=days, **metrics(comparisons))
 
 
 def report(db, history, now, ohme_evidence=None):
@@ -109,9 +182,12 @@ def report(db, history, now, ohme_evidence=None):
     incoming = finance.index(history['streams']['gridImport'])
     outgoing = finance.index(history['streams']['gridExport'])
     active, smart, _ = observed_charging_slots(db) if ohme_evidence is None else ohme_evidence
-    corroborated = unplugged_evidence(db,start,end)
+    ohme_diagnostics = {}
+    corroborated = unplugged_evidence(db,start,end,ohme_diagnostics)
+    ohme_unconfirmed = Counter()
     bins = {kind: [[] for _ in range(48)] for kind in MIN_SAMPLES}
     counts = Counter()
+    observations = []
     usable_days, matched_days = set(), set()
     day = first
     while day < today:
@@ -128,7 +204,10 @@ def report(db, history, now, ohme_evidence=None):
                 continue
             checked = t in corroborated
             bins[kind][i].append((value,checked))
+            observations.append((day,kind,i,value,checked))
             counts['ohmeCorroborated' if checked else 'supplierOnly'] += 1
+            if not checked:
+                ohme_unconfirmed[ohme_diagnostics.get(t,'noSnapshots')] += 1
             usable_days.add(day)
             if checked:
                 matched_days.add(day)
@@ -146,4 +225,6 @@ def report(db, history, now, ohme_evidence=None):
                 eligibleDays=len(usable_days), ohmeCorroboratedDays=len(matched_days), counts=dict(counts),
                 minimumSamples=MIN_SAMPLES, profiles=profile,
                 readySlots={kind:sum(r['medianKwh'] is not None for r in rows) for kind,rows in profile.items()},
+                ohmeUnconfirmed=dict(ohme_unconfirmed),
+                validation=validation(observations,first,today),
                 forecast=None, verifiedEvExclusion=False)

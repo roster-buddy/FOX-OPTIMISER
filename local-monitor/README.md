@@ -435,3 +435,20 @@ The profile is descriptive, read-only, cached for five minutes alongside
 diagnostics, and contains counts rather than raw snapshots. It neither
 forecasts demand nor operates any hardware. Financial recovery calculations
 are unchanged. Forecasts require later validation.
+
+#### Historical accuracy check
+
+The retained seven most recent completed calendar days form a fixed holdout
+within the 42-day window. Each half-hour median is learned only from the earlier
+days and must meet the same weekday/weekend sample thresholds. Compare against
+eligible observed load on exactly the same slots, using a flat median for each
+day type as a simple baseline. Report mean absolute error in kWh per compared
+half-hour, signed bias, and compared-energy absolute error percentage (sum
+absolute errors / sum recorded energy, unavailable when zero). Do not
+extrapolate partial days. These historical replay results remain provisional
+when Ohme evidence is absent; they do not grant permission for forecast-based
+planning or hardware control.
+
+The Ohme corroboration diagnostic counts why otherwise eligible slots are not
+corroborated (no snapshots, missing/old state, not consistently unplugged or
+observation gaps); these are not additional EV exclusions.

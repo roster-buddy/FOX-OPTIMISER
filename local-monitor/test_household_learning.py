@@ -1,7 +1,7 @@
 import json
 import sqlite3
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 
 import accounting
 import financial_adapter as finance
@@ -60,7 +60,9 @@ class HouseholdLearningTest(unittest.TestCase):
             self.add_snapshot(t)
         self.assertEqual(h.unplugged_evidence(self.db,self.t,self.t+1800),{self.t})
         self.add_snapshot(self.t+600,fresh=False)
-        self.assertEqual(h.unplugged_evidence(self.db,self.t,self.t+1800),set())
+        diagnostics={}
+        self.assertEqual(h.unplugged_evidence(self.db,self.t,self.t+1800,diagnostics),set())
+        self.assertEqual(diagnostics[self.t],'staleOhmeState')
         self.add_snapshot(self.t+600,unplugged=False)
         self.assertEqual(h.unplugged_evidence(self.db,self.t,self.t+1800),set())
         self.db.execute('DELETE FROM snapshots WHERE time>?',(self.t+60,))
@@ -85,6 +87,7 @@ class HouseholdLearningTest(unittest.TestCase):
         r=h.report(self.db,self.history,self.now,(set(),set(),set()))
         self.assertEqual(r['eligibleIntervals'],7)
         self.assertEqual(r['counts']['supplierOnly'],6)
+        self.assertEqual(r['ohmeUnconfirmed'],{'noSnapshots':6})
         self.assertEqual(r['counts']['ohmeCorroborated'],1)
         self.assertEqual(r['expectedIntervals'],42*48)
         self.assertAlmostEqual(r['profiles']['weekday'][0]['medianKwh'],.5)
@@ -94,6 +97,55 @@ class HouseholdLearningTest(unittest.TestCase):
         self.assertIsNone(r['profiles']['weekday'][1]['medianKwh'])
         self.assertIsNone(r['forecast'])
         self.assertFalse(r['verifiedEvExclusion'])
+
+    def test_validation_keeps_latest_week_out_of_training(self):
+        first=date(2026,11,9)
+        today=date(2026,12,21)
+        observations=[]
+        # Five earlier weekdays establish a two-slot pattern; the flat
+        # benchmark is 0.45 kWh. Holdout includes a new untrained slot.
+        for n in range(5):
+            d=first+timedelta(days=n)
+            observations.extend([(d,'weekday',0,.1,False),(d,'weekday',1,.8,False)])
+        holdout=date(2026,12,14)
+        observations.extend([(holdout,'weekday',0,.2,True),
+                             (holdout,'weekday',1,.7,False),
+                             (holdout,'weekday',2,5,False)])
+        r=h.validation(observations,first,today)
+        self.assertEqual(r['trainThrough'],'2026-12-13')
+        self.assertEqual(r['testFrom'],'2026-12-14')
+        self.assertEqual(r['trainingIntervals'],10)
+        self.assertEqual(r['expectedIntervals'],336)
+        self.assertEqual(r['eligibleIntervals'],3)
+        self.assertEqual(r['comparedIntervals'],2)
+        self.assertEqual(r['ohmeCorroborated'],1)
+        self.assertAlmostEqual(r['actualKwh'],.9)
+        self.assertAlmostEqual(r['profileKwh'],.9)
+        self.assertAlmostEqual(r['maeKwh'],.1)
+        self.assertAlmostEqual(r['baselineMaeKwh'],.25)
+        self.assertAlmostEqual(r['biasKwh'],0)
+        self.assertAlmostEqual(r['absoluteErrorPercent'],100*.2/.9)
+        self.assertEqual(r['completeDays'],0)
+        self.assertFalse(r['days'][0]['complete'])
+        self.assertEqual(r['days'][0]['eligibleIntervals'],3)
+        self.assertIsNone(r['days'][1]['actualKwh'])
+        self.assertIsNone(r['byKind']['weekend']['maeKwh'])
+        # An extreme held-out observation must not move the trained prediction.
+        changed=observations[:-3]+[(holdout,'weekday',0,10,False)]
+        self.assertAlmostEqual(h.validation(changed,first,today)['profileKwh'],.1)
+
+    def test_validation_zero_and_insufficient_data(self):
+        first=date(2026,11,9)
+        today=date(2026,12,21)
+        held=date(2026,12,14)
+        zero=[(first+timedelta(days=i),'weekday',0,0,False) for i in range(5)]
+        r=h.validation(zero+[(held,'weekday',0,0,False)],first,today)
+        self.assertEqual(r['maeKwh'],0)
+        self.assertIsNone(r['absoluteErrorPercent'])
+        empty=h.validation([(held,'weekday',0,.5,False)],first,today)
+        self.assertEqual(empty['comparedIntervals'],0)
+        self.assertIsNone(empty['maeKwh'])
+        self.assertIsNone(empty['profileKwh'])
 
     def test_clock_change_and_current_day(self):
         now=finance.civil_start(date(2026,10,26))
