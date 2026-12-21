@@ -26,7 +26,7 @@ ASSUMPTIONS = [
     'Supplier EV-billed intervals or intervals with observed Ohme charging receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
-    'Only issued Charge Pack rewards and redeemed points are added once on their provider posting date; posted credits awaiting issue are shown separately and excluded from recovery. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
+    'Posted Charge Pack rewards and redeemed points are added once on their provider posting date, regardless of billing-document issuance; held or reversed credits are excluded. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
     'All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 

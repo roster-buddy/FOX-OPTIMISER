@@ -1,7 +1,8 @@
-"""Read-only posted Octopus account credits, with separate issued/pending states.
+"""Read-only posted Octopus account credits, with statement issuance retained as provenance.
 
 Recognise only explicit Charge Pack rewards and redeemed points. Reversed or
-held entries never count. Reconcile statement evidence by category/date/amount.
+held entries never count. A posted credit need not be issued on a billing
+document to affect the account balance. Reconcile by category/date/amount.
 """
 from collections import Counter, defaultdict
 from datetime import date
@@ -40,6 +41,8 @@ def read_transactions(request,token,account,earliest):
                 continue
             if not all(isinstance(item.get(k),bool) for k in ('isIssued','isReversed','isHeld')):
                 raise ValueError('Unknown credit validity')
+            # isIssued refers to a billing document, not application to the account.
+            # Keep the on-disk pending status for compatibility: it means unbilled.
             status='excluded' if item['isReversed'] or item['isHeld'] else 'issued' if item['isIssued'] else 'pending'
             row=(ident,day,kind,abs(value),status)
             if ident in entries and entries[ident]!=row:
@@ -62,38 +65,44 @@ def save(db,rows,*,snapshot=False):
     converted=[(r[0],r[1],'charge-pack',r[2],'issued' if r[3] else 'excluded')
                if len(r)==4 else r for r in rows]
     if snapshot:
-        # A successful full history fetch supersedes previously provisional entries.
-        # If a pending credit disappears, stop counting it until it is returned.
-        db.execute("UPDATE kraken_account_credits SET status='excluded' WHERE status='pending'")
+        # A successful full history fetch supersedes previously unbilled entries.
+        # If an unbilled credit disappears, stop counting it until returned.
+        db.execute("UPDATE kraken_account_credits SET status='withdrawn' WHERE status='pending'")
     db.executemany('INSERT OR REPLACE INTO kraken_account_credits VALUES (?,?,?,?,?)',converted)
 
 
 def merge(manual,transactions):
-    """Return issued, pending and conflicts. Statement evidence counts once."""
+    """Return posted credits, legacy empty pending list, and reconciliation conflicts.
+
+    Both issued and unbilled (legacy pending) account credits are posted facts.
+    Match statement evidence by multiplicity so two equal credits can both count,
+    but billing-document issuance never creates a second credit.
+    """
     by_manual=defaultdict(Counter)
-    issued=defaultdict(Counter)
-    pending=defaultdict(Counter)
+    posted=defaultdict(Counter)
+    excluded=defaultdict(Counter)
     for day,kind,gbp in manual:
         by_manual[(day,kind)][Decimal(str(gbp))*100]+=1
     for day,kind,pence,status in transactions:
-        if status=='issued':
-            issued[(day,kind)][pence]+=1
-        elif status=='pending':
-            pending[(day,kind)][pence]+=1
+        if status in ('issued','pending'):
+            posted[(day,kind)][pence]+=1
+        elif status=='excluded':
+            excluded[(day,kind)][pence]+=1
     confirmed_lines=[]
-    pending_lines=[]
     conflicts=[]
-    for day,kind in sorted(set(by_manual)|set(issued)|set(pending)):
-        a,b,c=by_manual[(day,kind)],issued[(day,kind)],pending[(day,kind)]
-        if a and (b or c) and a-(b+c):
+    for day,kind in sorted(set(by_manual)|set(posted)):
+        a,b=by_manual[(day,kind)],posted[(day,kind)]
+        # Suppress stale statement evidence matching an explicitly reversed or
+        # held transaction, after matching any still-valid equal credits.
+        a=a-((a-b)&excluded[(day,kind)])
+        if a and b and a-b:
             conflicts.append(dict(day=day,kind=kind,statementGbp=float(sum(k*v for k,v in a.items())/100),
-                                  apiGbp=float(sum(k*v for k,v in (b+c).items())/100)))
-            confirmed,unissued=a,Counter()
+                                  apiGbp=float(sum(k*v for k,v in b.items())/100)))
+            confirmed=a
         else:
             confirmed=a|b
-            # A documented statement line can finalise a matching pending credit.
-            unissued=c-(a-b)
-        for target,values in ((confirmed_lines,confirmed),(pending_lines,unissued)):
-            for pence,count in sorted(values.items()):
-                target.extend(dict(day=day,kind=kind,gbp=float(pence/100)) for _ in range(count))
-    return confirmed_lines,pending_lines,conflicts
+        for pence,count in sorted(confirmed.items()):
+            confirmed_lines.extend(dict(day=day,kind=kind,gbp=float(pence/100)) for _ in range(count))
+    # Retain the API shape for older dashboard clients; no posted rewards are
+    # "pending" solely because they have not appeared on a bill.
+    return confirmed_lines,[],conflicts

@@ -202,7 +202,7 @@ def report(history, now):
                 months=[dict(month=m, **summarize([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=summarize(days), baselinePence=12, targetGbp=4800,
                 statements=reconcile_statements(history),creditConflicts=history.get('creditConflicts',[]),
-                credits=dict(gbp=summarize(days)['accountCreditGbp'], pendingGbp=summarize(days)['pendingAccountCreditGbp'], reason='Issued Charge Pack and redeemed points credits are included on matched days; posted unissued credits are separate and not included in net bill costs.'),
+                credits=dict(gbp=summarize(days)['accountCreditGbp'], pendingGbp=summarize(days)['pendingAccountCreditGbp'], reason='Posted Charge Pack and redeemed points credits are included on matched days, regardless of billing-document issuance. Held and reversed credits are excluded.'),
                 battery=dict(verifiedSavingsGbp=None, remainingGbp=None,
                              knownChargePackRewardsGbp=summarize(days)['chargePackCreditGbp'],
                              reason='House-only flows, verified battery charge costs and opening energy inventory are not yet available.'))
