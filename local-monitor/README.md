@@ -223,16 +223,16 @@ unit convention. No physical allocation or loss is inferred.
 
 The importer also attempts a private read of posted account transactions for
 the exact titles “Charge Pack reward” and “Points redeemed for account credit”.
-Unheld, non-reversed credits awaiting issue are shown separately and excluded
-from both combined investment recovery and the issued-credit electricity ledger. Issued credits count in both separate views, not twice in
+Posted, unheld, non-reversed credits count in both combined investment recovery
+and the electricity ledger, whether or not they have appeared on an issued bill. Credits count in both separate views, not twice in
 one total. Existing manually documented lines are matched by category, posted
 date and amount (including duplicate-count multiplicity); conflicts retain
 the statement amount with a reconciliation warning. A successful complete
-refresh supersedes older pending entries, including reversals and items no
+refresh supersedes older unbilled entries, including reversals and items no
 longer returned. If a query fails, stored records are retained. Other credits,
 payments, unredeemed points and future rewards are excluded. Provider IDs
 are not sent to the dashboard. Posting dates can precede completion of the
-energy accounting day; these appear as credit-only entries. Pending-only dates have no recovery amount.
+energy accounting day; these appear as credit-only entries with their posted credit amount. The legacy on-disk pending status means not yet on an issued bill, not a pending reward; it is included immediately.
 
 
 ### Daily Octopus refresh (HomeClaw systemd)
@@ -385,7 +385,7 @@ breakdown and tracker consume the same daily records; the actual meter
 cash ledger and older, strict verified battery-only ledger remain separate.
 
 Recovery = calculated battery-to-house energy at applicable Home import
-prices + all priced Octopus meter export receipts + issued Charge Pack rewards + issued redeemed Octopoints − calculated cost of grid
+prices + all priced Octopus meter export receipts + posted Charge Pack rewards + posted redeemed Octopoints − calculated cost of grid
 energy charged to the battery. Direct solar-to-house is kept separate.
 Buying 5 kWh at 3.3p/kWh and discharging 5 kWh to the house against
 22.19p/kWh gives £0.9445 before export and additional charging losses.
@@ -399,7 +399,7 @@ intervals. Battery versus other export attribution is an estimate, not
 required for the total. External negative meter 2 is a candidate for
 third-party solar only when sample energy approximately reconciles.
 Partial periods can omit charging costs or benefits; report coverage
-and do not extrapolate. Issued, reconciled Charge Pack rewards and redeemed Octopoints count once in the combined recovery ledger on the provider posting date, even when energy readings are unavailable. Standing charges remain in the separate actual bill ledger. No future rewards are projected. Opening and closing inventory and physical losses
+and do not extrapolate. Posted, reconciled Charge Pack rewards and redeemed Octopoints count once in the combined recovery ledger on the provider posting date, even when energy readings are unavailable. Standing charges remain in the separate actual bill ledger. No future rewards are projected. Opening and closing inventory and physical losses
 are not verified. No verified payback forecast.
 
 ### Ohme live simulation guard

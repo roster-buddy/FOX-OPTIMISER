@@ -47,7 +47,7 @@ function render(){
  const recovery=root.FoxCalendarPnl?.getRecovery?.(selected);
  refs.card.dataset.pnl=Number.isFinite(recovery?.recoveryGbp)?(recovery.recoveryGbp>0?'profit':recovery.recoveryGbp<0?'loss':'even'):'missing';
  refs.recoveryTitle.textContent=Number.isFinite(recovery?.recoveryGbp)?(recovery.complete?'Recorded recovery · ':'Partial recorded recovery · ')+cash(recovery.recoveryGbp):'Investment recovery · awaiting readings';
- const credits=recovery?'Issued Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+' · Issued redeemed Octopoints '+cash(recovery.octopointsCreditGbp??0)+(recovery.pendingCreditGbp?' · '+cash(recovery.pendingCreditGbp)+' awaiting issue (not counted)':''):'';
+ const credits=recovery?'Posted Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+' · Posted redeemed Octopoints '+cash(recovery.octopointsCreditGbp??0)+(recovery.pendingCreditGbp?' · '+cash(recovery.pendingCreditGbp)+' awaiting issue (not counted)':''):'';
  refs.recoveryDetail.textContent=recovery?.creditOnly?credits+' · Credits only; energy accounting day not complete.':recovery&&recovery.recoveryGbp===null?credits+' · No matched energy readings.':recovery?
   'Calculated battery to household '+recovery.batteryHouseKwh.toFixed(2)+' kWh · tariff cost avoided '+cash(recovery.batteryHouseGrossGbp)+
   (Number.isFinite(recovery.batteryHousePeakKwh)&&Number.isFinite(recovery.batteryHouseCheapKwh)?' (peak '+recovery.batteryHousePeakKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHousePeakGbp)+'; cheap '+recovery.batteryHouseCheapKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHouseCheapGbp)+')':'')+

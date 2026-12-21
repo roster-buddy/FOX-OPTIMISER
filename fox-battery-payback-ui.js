@@ -28,13 +28,13 @@ function setup(){
  ' <div><small>Recorded recovery · current month</small><strong id="foxPaybackMonth">—</strong></div>',
  ' <div><small>Battery household avoided cost · cumulative</small><strong id="foxPaybackHouse">—</strong></div>',
  ' <div><small>Export earnings · cumulative</small><strong id="foxPaybackExport">—</strong></div>',
- ' <div><small>Issued Charge Pack rewards · cumulative</small><strong id="foxPaybackRewards">—</strong></div>',
- ' <div><small>Issued redeemed Octopoints · cumulative</small><strong id="foxPaybackPoints">—</strong></div>',
+ ' <div><small>Posted Charge Pack rewards · cumulative</small><strong id="foxPaybackRewards">—</strong></div>',
+ ' <div><small>Posted redeemed Octopoints · cumulative</small><strong id="foxPaybackPoints">—</strong></div>',
  ' <div><small>Grid battery charging cost · cumulative</small><strong id="foxPaybackCharge">—</strong></div>',
  '</div>',
- '<p class="note">Combined return = battery household cost avoided + all priced actual export earnings + issued Charge Pack rewards + issued redeemed Octopoints − calculated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
+ '<p class="note">Combined return = battery household cost avoided + all priced actual export earnings + posted Charge Pack rewards + posted redeemed Octopoints − calculated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
  '<p id="foxPaybackSeasonStatus" class="note">A future break-even forecast requires validated historical coverage and calculations.</p>',
- '<p class="note">Historical results are calculations from recorded readings, not predictions. Battery-flow allocation and supplier charging costs are calculated, not independently metered. Partial data may omit costs or benefits; missing intervals are not extrapolated. Priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Issued Charge Pack and redeemed-points credits count once on their posting dates. Credits awaiting issue are displayed separately and excluded from recovery and issued bill credits. No future rewards are assumed. Actual bills remain separate.</p></details>'
+ '<p class="note">Historical results are calculations from recorded readings, not predictions. Battery-flow allocation and supplier charging costs are calculated, not independently metered. Partial data may omit costs or benefits; missing intervals are not extrapolated. Priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Posted Charge Pack and redeemed-points credits count once on their posting dates. Credits count when posted to the account, even before the next bill is issued; held and reversed credits are excluded. No future rewards are assumed. Actual bills remain separate.</p></details>'
  ].join('');
  const heading=actual.querySelector('h2');
  if(heading)heading.after(box);else actual.prepend(box);
@@ -62,7 +62,7 @@ function setup(){
   const pending=sum(all,'pendingCreditGbp');
   get('foxPaybackStatus').textContent=(rows.length?
    rows.length+' recorded dates · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Historical calculations are subject to coverage and tariff/flow validation. ':
-   'Awaiting recorded battery, priced meter exports or issued credits. ')+
+   'Awaiting recorded battery, priced meter exports or posted credits. ')+
    (pending>0?money(pending)+' awaiting issue (not counted in recovery). ':'')+'Forecast paused pending validation.';
  }
  doc.addEventListener('fox:investment-recovery-updated',render);

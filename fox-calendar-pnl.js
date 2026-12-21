@@ -75,7 +75,7 @@ function render(){
  if(s.count||s.pending){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
   extra.textContent=s.count?'Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
-   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Issued Charge Pack rewards '+cash(s.rewards)+' · Issued redeemed Octopoints '+cash(s.points)+'.':'';
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Posted redeemed Octopoints '+cash(s.points)+'.':'';
   if(s.pending)extra.textContent+=' Awaiting issue (not counted): '+cash(s.pending)+' · Charge Pack '+cash(s.pendingPack)+' · Octopoints '+cash(s.pendingPoints)+'.';
   summary.append(extra);
  }

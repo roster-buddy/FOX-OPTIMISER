@@ -124,8 +124,8 @@
       const tiles=document.createElement('div');tiles.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';output.append(tiles);
       const estimate=info.supplierEstimate;
       const primary=[
-        ['Net energy incl. issued account credits',fmt(info.netEnergyWithKnownCreditsGbp),(info.netEnergyWithKnownCreditsGbpDays??0)+'/'+info.days+' matched days · estimate where applicable'],
-        ['Net after standing & issued credits',fmt(info.netWithStandingAndCreditsGbp),(info.netWithStandingAndCreditsGbpDays??0)+'/'+info.days+' matched days · positive = benefit'],
+        ['Net energy incl. posted account credits',fmt(info.netEnergyWithKnownCreditsGbp),(info.netEnergyWithKnownCreditsGbpDays??0)+'/'+info.days+' matched days · estimate where applicable'],
+        ['Net after standing & posted credits',fmt(info.netWithStandingAndCreditsGbp),(info.netWithStandingAndCreditsGbpDays??0)+'/'+info.days+' matched days · positive = benefit'],
       ];
       if(estimate)primary.push(
         ['Supplier-estimated import',fmt(estimate.gbp),estimate.days+'/'+info.days+' complete days'],
@@ -137,15 +137,14 @@
         ['Export earnings',fmt(info.export.gbp),info.export.pricedDays+'/'+info.days+' priced days'],
         ['Metered export vs 12p',fmt(info.exportVs12pGbp),info.exportVs12pGbpDays+'/'+info.days+' priced days · all export, not battery profit'],
         ['Standing charges',fmt(info.standingUsedGbp??info.standingGbp),(info.standingUsedGbpDays??info.standingGbpDays)+'/'+info.days+' provider dates · estimated where necessary'],
-        ['Issued Charge Pack credits',fmt(info.chargePackCreditGbp),info.chargePackCreditGbpDays+' dated credit days · missing credits unknown'],
-        ['Issued redeemed Octopoints',fmt(info.octopointsCreditGbp??null),'Account credit on posting date'],
-        ['Posted credits awaiting issue',fmt(info.pendingAccountCreditGbp??null),'Provisional · excluded from issued bill totals'],
+        ['Posted Charge Pack credits',fmt(info.chargePackCreditGbp),info.chargePackCreditGbpDays+' dated credit days · missing credits unknown'],
+        ['Posted redeemed Octopoints',fmt(info.octopointsCreditGbp??null),'Account credit on posting date'],
       ]){
         const tile=document.createElement('div');tile.style.cssText='background:#1a334a;padding:12px;border-radius:9px;overflow-wrap:anywhere';tiles.append(tile);
         paragraph(tile,title,'small');const amount=paragraph(tile,value,'strong');amount.style.cssText='display:block;font-size:1.3rem;margin:5px 0';paragraph(tile,coverage,'small');
       }
       paragraph(output,'Measured import: '+kwh(info.import.kwh)+' ('+info.import.measuredDays+' complete days); measured export: '+kwh(info.export.kwh)+' ('+info.export.measuredDays+' complete days). Import and export subtotals can cover different dates; the P&L uses only matched complete days.');
-      if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Issued credits included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Issued credits outside that matched subtotal: '+fmt(info.creditsOutsideNetWithStandingGbp)+'. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
+      if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Posted credits included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Posted credits outside that matched subtotal: '+fmt(info.creditsOutsideNetWithStandingGbp)+'. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
       for(const conflict of finance.creditConflicts||[]){
         if(selection.value==='all'||conflict.day.startsWith(selection.value))
           paragraph(output,'Reward reconciliation needed on '+conflict.day+': statement '+fmt(conflict.statementGbp)+'; API '+fmt(conflict.apiGbp)+'. Statement amount retained; no duplicate credited.');
@@ -199,7 +198,7 @@
         const policy=document.createElement('details');section.append(policy);
         paragraph(policy,'How the estimate is calculated','summary');
         for(const assumption of demo.assumptions||[])paragraph(policy,assumption);
-        paragraph(section,'Issued Charge Pack rewards and redeemed points remain included in the separate recorded electricity ledger, not added again here. '+demo.forecastReason);
+        paragraph(section,'Posted Charge Pack rewards and redeemed points remain included in the separate recorded electricity ledger, not added again here. '+demo.forecastReason);
       }
       const cloud=data.foxcloud;
       if(cloud){
@@ -257,10 +256,10 @@
           paragraph(section,'Neither export origin, physical EV exclusion nor storage conversion losses can be determined from daily totals alone. No battery financial benefit is inferred here.');
         }
       }
-      paragraph(output,'Strict verified battery-only return (separate from calculated combined investment recovery): '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Issued Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
+      paragraph(output,'Strict verified battery-only return (separate from calculated combined investment recovery): '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Posted Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
       const table=document.createElement('table');table.style.cssText='width:100%;min-width:730px;border-collapse:collapse';
       const header=table.createTHead().insertRow();
-      for(const label of ['End date','Import kWh · recorded cost','Supplier estimate','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Issued credits¹','Net incl. standing & credits²']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
+      for(const label of ['End date','Import kWh · recorded cost','Supplier estimate','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Posted credits¹','Net incl. standing & credits²']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
       const body=table.createTBody();
       for(const d of finance.days.filter(x=>selection.value==='all'||x.day.startsWith(selection.value)).slice().reverse()){
         const tr=body.insertRow();
@@ -273,7 +272,7 @@
         }
       }
       tableWrap.append(table);
-      paragraph(tableWrap,'¹ Standing charge and documented credits use their provider calendar dates, not the 23:30 energy window. The first installation accounting date may be partial. ² Includes issued account credits only and uses supplier estimates where available; rewards outside matched days are not included in this subtotal.');
+      paragraph(tableWrap,'¹ Standing charge and documented credits use their provider calendar dates, not the 23:30 energy window. The first installation accounting date may be partial. ² Includes posted account credits only and uses supplier estimates where available; rewards outside matched days are not included in this subtotal.');
     }
     selection.addEventListener('change',render);render();
     const counters=panel.querySelector('[data-counters]');counters.replaceChildren();
@@ -313,7 +312,7 @@
       window.FoxDailyDashboardData={finance:data.finance,stale:false};
       document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       var status = panel.querySelector('[data-history-status]');
-      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Recorded investment recovery calculations are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes issued account credits in matched-day net results.';
+      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Recorded investment recovery calculations are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes posted account credits in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
       ['import','export'].forEach(function(direction){
         var b=data.backfill?.[direction];if(!b?.intervals)return;

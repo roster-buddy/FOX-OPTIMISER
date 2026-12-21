@@ -150,11 +150,12 @@ class KrakenTests(unittest.TestCase):
             self.assertTrue(r['statements'][0]['aggregateMatches'])
             self.assertIsNone(r['battery']['verifiedSavingsGbp'])
             self.assertAlmostEqual(r['lifetime']['creditsIncludedInNetWithStandingGbp'],.81)
-            # Pending points do not affect issued net; issued points do.
+            # Posted points affect net before and after statement issuance, once.
             kraken_rewards.save(db,[('points',day.isoformat(),'octopoints',218,'pending')])
             r=finance.report(accounting.read(db),end)
-            self.assertAlmostEqual(r['lifetime']['pendingAccountCreditGbp'],2.18)
-            self.assertAlmostEqual(r['days'][-1]['netWithStandingAndCreditsGbp'],.576-.23976+.81-.49224)
+            self.assertIsNone(r['lifetime']['pendingAccountCreditGbp'])
+            self.assertAlmostEqual(r['lifetime']['octopointsCreditGbp'],2.18)
+            self.assertAlmostEqual(r['days'][-1]['netWithStandingAndCreditsGbp'],.576-.23976+.81+2.18-.49224)
             kraken_rewards.save(db,[('points',day.isoformat(),'octopoints',218,'issued')])
             r=finance.report(accounting.read(db),end)
             self.assertAlmostEqual(r['lifetime']['octopointsCreditGbp'],2.18)
@@ -223,14 +224,17 @@ class KrakenTests(unittest.TestCase):
             self.assertEqual(len(rows),5)
             kraken_rewards.save(db,rows,snapshot=True)
             h=accounting.read(db)
-            self.assertEqual(h['billCredits'],[])
-            self.assertAlmostEqual(sum(c['gbp'] for c in h['pendingBillCredits']),3.72)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),3.72)
+            self.assertEqual(h['pendingBillCredits'],[])
+            # Match manually recorded statement evidence without counting it twice.
+            credits.save(db,[dict(id='manual-pack',day='2026-12-03',kind='charge-pack',gbp=.77)])
+            self.assertAlmostEqual(sum(c['gbp'] for c in accounting.read(db)['billCredits']),3.72)
             entries[0]['isIssued']=True
             entries[2]['isIssued']=True
             kraken_rewards.save(db,read(entries),snapshot=True)
             h=accounting.read(db)
-            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),2.95)
-            self.assertAlmostEqual(sum(c['gbp'] for c in h['pendingBillCredits']),.77)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),3.72)
+            self.assertEqual(h['pendingBillCredits'],[])
             entries[0]['isReversed']=True
             kraken_rewards.save(db,read([x for x in entries if x['id']!='pack2']),snapshot=True)
             h=accounting.read(db)

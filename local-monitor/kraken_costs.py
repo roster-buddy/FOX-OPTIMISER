@@ -184,7 +184,7 @@ def refresh_credits(credentials,path,token=None):
     rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-05')
     with sqlite3.connect(path,timeout=30) as db:
         kraken_rewards.save(db,rewards,snapshot=True)
-    print(str(len(rewards))+' explicitly titled credit transactions checked; issued and pending credits are separated and statement duplicates reconciled.')
+    print(str(len(rewards))+' explicitly titled credit transactions checked; posted credits count regardless of statement issuance; statement duplicates reconciled.')
     return len(rewards)
 
 
