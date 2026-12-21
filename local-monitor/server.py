@@ -155,7 +155,13 @@ class Monitor:
                 history['investmentRecovery']=investment_recovery.report(db,history,now,ohme_evidence)
                 if self.diagnostics is None or now-self.diagnostics_time>=300:
                     self.diagnostics=energy_estimates.overview(db,now-7*86400)
-                    self.household_learning=household_learning.report(db,history,now,ohme_evidence)
+                    try:
+                        absences=household_learning.load_absences(self.data / 'household_absences.json')
+                        self.household_learning=household_learning.report(db,history,now,ohme_evidence,absences)
+                    except (OSError, ValueError, TypeError):
+                        # Do not invalidate the independent financial ledger or
+                        # silently train on holidays when the local file is invalid.
+                        self.household_learning={'error':'Household absence file or learning data invalid; profile unavailable.'}
                     self.diagnostics_time=now
         history['finance']=financial_adapter.report(history,now)
         history['foxcloud']=foxcloud_report.report(history,now)

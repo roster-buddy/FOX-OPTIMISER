@@ -418,7 +418,7 @@ VPP override is implemented.
 
 ### Historical household consumption learning (Planning)
 
-The local dashboard describes the last 42 completed UK calendar days in 48
+The local dashboard describes up to 42 completed, non-holiday UK calendar days in 48
 clock-time bins, separately for weekdays and weekends. It integrates covered
 Fox load/charge/discharge/external-meter samples and requires aligned Octopus
 import/export and supplier categories that reconcile with import. Third-party
@@ -452,3 +452,36 @@ planning or hardware control.
 The Ohme corroboration diagnostic counts why otherwise eligible slots are not
 corroborated (no snapshots, missing/old state, not consistently unplugged or
 observation gaps); these are not additional EV exclusions.
+
+#### Longer household learning and holiday exclusions
+
+Retained records are sampled for up to 365 completed UK calendar days from
+installation. The dashboard also displays 7-, 42-, 90- and 365-day profiles,
+with actual available dates and sample counts. Confirmed absence dates are
+skipped when counting back to the desired window, within the 365-day limit.
+A 365-day history does not imply a full year has yet been collected, or that
+seasonal predictions are available. The 7-day period is descriptive only;
+the longer windows use the same most recent seven completed calendar days
+as a holdout, excluding confirmed holiday dates from both train and test.
+Test coverage can differ across profiles, so do not rank accuracy on unequal
+sample sets. Raw energy and finance records are unchanged.
+
+The optional private local file /data/household_absences.json is a JSON array
+of objects with "from" and "through" ISO dates (both inclusive, UK calendar
+days). Only confirmed absence dates belong there. It is read by the local
+monitor, not published or used to change hardware. Missing file means no
+confirmed absences; malformed data pauses household learning without blocking
+the finance ledger. Confirmations affect the entire history retrospectively
+and future recorded dates in the configured ranges. Save changes locally,
+then allow up to five minutes for refresh or restart the monitor. The system
+does not yet offer a dashboard editor or operate an actual holiday mode.
+
+Possible absence detection compares at least 36 eligible same-clock half-hours
+to prior 90-day medians, with at least 14 prior dates having 36 usable slots
+and the existing minimum samples per weekday/weekend slot. If the matched
+energy is below 50% of baseline for three or more consecutive completed dates,
+it flags the date range for review. Baseline is held fixed during each run;
+missing data breaks a run. This heuristic is not proof of absence and never
+automatically excludes records. Confirmed absences affect household learning
+only; battery charging, metered export, credits, and all financial reports
+continue to include those dates. Solar learning should include them too.

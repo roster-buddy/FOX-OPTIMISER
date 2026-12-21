@@ -54,6 +54,9 @@ const demoSummary={days:1,matchedDays:1,completeDays:0,expectedIntervals:48,matc
 data.batteryDemo={lifetime:demoSummary,months:[{month:'2026-12',...demoSummary}],
  days:[{day:day.day,...demoSummary}],assumptions:['Fixture conditional assumption'],forecastReason:'No forecast from this conditional partial-interval demonstration.'};
 data.householdLearning={fromDay:'2026-11-09',throughDay:'2026-12-20',eligibleIntervals:46,expectedIntervals:48,eligibleDays:5,counts:{supplierOnly:40,ohmeCorroborated:6,evBilled:2},readySlots:{weekday:1,weekend:0},profiles:{weekday:[{time:'00:00',medianKwh:.321,samples:5,ohmeCorroborated:1}],weekend:[{time:'00:00',medianKwh:null,samples:1,ohmeCorroborated:0}]}};
+data.householdLearning.learningWindows={'42':{eligibleDays:5,eligibleIntervals:46,availableNormalDays:42},'365':{eligibleDays:8,eligibleIntervals:100,availableNormalDays:76}};
+data.householdLearning.confirmedAbsences=[{from:'2026-11-01',through:'2026-11-14'}];
+data.householdLearning.possibleAbsences=[{fromDay:'2026-12-01',throughDay:'2026-12-04'}];
 data.householdLearning.ohmeUnconfirmed={noSnapshots:40};
 data.householdLearning.validation={trainFrom:'2026-11-09',trainThrough:'2026-12-13',testFrom:'2026-12-14',testThrough:'2026-12-20',comparedIntervals:25,expectedIntervals:336,eligibleIntervals:30,completeDays:0,maeKwh:.123,baselineMaeKwh:.234,biasKwh:-.01,actualKwh:5,profileKwh:4.75,absoluteErrorPercent:61.5,ohmeCorroborated:0,days:[{day:'2026-12-14',comparedIntervals:25,expectedIntervals:48,actualKwh:5,profileKwh:4.75,maeKwh:.123}]};
 let rootCreated=false;
@@ -75,6 +78,9 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
  assert.match(all(learning),/physical EV use not independently ruled out/);
  assert.match(all(learning),/Octopus EV-billed energy: 2/);
  assert.match(all(learning),/Historical accuracy check/);
+ assert.match(all(learning),/365 days · Full-year history/);
+ assert.match(all(learning),/2026-11-01 to 2026-11-14 inclusive/);
+ assert.match(all(learning),/possible absence; not excluded until confirmed/);
  assert.match(all(learning),/25 \/ 336/);
  assert.match(all(learning),/0\.123 kWh/);
  assert.match(all(learning),/lower than the flat benchmark/);

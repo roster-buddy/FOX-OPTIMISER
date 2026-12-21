@@ -147,6 +147,67 @@ class HouseholdLearningTest(unittest.TestCase):
         self.assertIsNone(empty['maeKwh'])
         self.assertIsNone(empty['profileKwh'])
 
+    def test_confirmed_holidays_preserve_normal_history_and_raw_records(self):
+        today=date(2026,12,21)
+        first=date(2026,10,5)
+        holiday=[{'from':'2026-11-20','through':'2026-12-03'}]
+        excluded=h.absence_dates(holiday,first,today)
+        self.assertEqual(len(excluded),14)
+        self.assertEqual(h.learning_start(first,today,42,excluded),date(2026,10,26))
+        for i in range((today-first).days):
+            day=first+timedelta(days=i)
+            if day!=date(2026,10,25):
+                self.record_slot(finance.civil_start(day),.25 if day in excluded else .8)
+        count=self.db.execute('SELECT COUNT(*) FROM foxcloud_samples').fetchone()[0]
+        r=h.report(self.db,self.history,self.now,(set(),set(),set()),holiday)
+        self.assertEqual(r['fromDay'],'2026-10-26')
+        self.assertEqual(r['counts']['confirmedHoliday'],14*48)
+        self.assertEqual(r['eligibleDays'],42)
+        self.assertAlmostEqual(r['profiles']['weekday'][0]['medianKwh'],.8)
+        self.assertEqual(r['learningWindows']['365']['eligibleDays'],62)
+        self.assertEqual(r['learningWindows']['90']['availableNormalDays'],63)
+        self.assertEqual(r['learningWindows']['7']['availableNormalDays'],7)
+        self.assertEqual(r['validation']['trainingDays'],35)
+        self.assertEqual(r['confirmedAbsences'],holiday)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM foxcloud_samples').fetchone()[0],count)
+        self.assertEqual(r['forecast'],None)
+
+    def test_holidays_in_holdout_are_not_compared(self):
+        first=date(2026,11,9)
+        today=date(2026,12,21)
+        held=date(2026,12,14)
+        observations=[(first+timedelta(days=i),'weekday',0,.2,False) for i in range(5)]
+        observations += [(held,'weekday',0,10,False)]
+        r=h.validation(observations,first,today,{held})
+        self.assertEqual(r['comparedIntervals'],0)
+        self.assertEqual(r['excludedHolidayDays'],1)
+        self.assertEqual(r['expectedIntervals'],288)
+
+    def test_low_load_run_flagged_not_confirmed(self):
+        start=date(2026,11,1)
+        today=start+timedelta(days=50)
+        observations=[]
+        for n in range(50):
+            day=start+timedelta(days=n)
+            kind='weekday' if day.weekday()<5 else 'weekend'
+            # 16 consecutive low days preceded by 30 normal days.
+            for i in range(48 if n!=48 else 12):
+                observations.append((day,kind,i,.1 if 30<=n<46 or n>=48 else .4,False))
+        flags=h.possible_absences(observations,start,today,set())
+        self.assertEqual(flags,[{'fromDay':'2026-12-01','throughDay':'2026-12-16','days':16,'meanComparedRatio':.25}])
+        full=h.describe_profile(observations,start,today,set())
+        self.assertEqual(full['eligibleDays'],50)
+        self.assertEqual(full['excludedHolidayDays'],0)
+
+    def test_absence_file_validation(self):
+        first=date(2026,10,5)
+        today=date(2026,12,21)
+        with self.assertRaises(ValueError):
+            h.absence_dates([{'from':'2026-12-02','through':'2026-12-01'}],first,today)
+        with self.assertRaises(ValueError):
+            h.absence_dates('invalid',first,today)
+        self.assertEqual(h.absence_dates([{'from':'2026-12-25','through':'2027-01-31'}],first,today),set())
+
     def test_clock_change_and_current_day(self):
         now=finance.civil_start(date(2026,10,26))
         r=h.report(self.db,self.history,now,(set(),set(),set()))
