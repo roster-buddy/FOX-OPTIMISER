@@ -199,5 +199,22 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(out['months'][0]['recoveryGbp'],2.50)
 
 
+    def test_today_credit_only_and_future_excluded(self):
+        import kraken_rewards
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            kraken_rewards.save(db,[('a','2026-11-02','charge-pack',72,'issued'),
+                                    ('b','2026-11-03','octopoints',218,'pending'),
+                                    ('c','2026-11-04','octopoints',421,'issued')])
+            out=recovery.report(db,accounting.read(db),self.start)
+            self.assertAlmostEqual(out['lifetime']['recoveryGbp'],2.90)
+            self.assertAlmostEqual(out['lifetime']['pendingCreditGbp'],2.18)
+            self.assertAlmostEqual(out['lifetime']['octopointsCreditGbp'],2.18)
+            self.assertEqual(out['days'][-1]['day'],'2026-11-03')
+            self.assertTrue(out['days'][-1]['creditOnly'])
+            self.assertEqual(out['days'][-1]['expectedIntervals'],0)
+            self.assertFalse(out['days'][-1]['complete'])
+
+
 if __name__=='__main__':
     unittest.main()

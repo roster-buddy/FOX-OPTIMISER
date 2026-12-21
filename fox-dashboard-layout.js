@@ -89,7 +89,7 @@ function setup(){
   ['home','Home & battery import','Excludes EV · supplier estimate'],
   ['ev','EV import','Supplier estimate'],
   ['exported','Metered export earnings','Octopus export'],
-  ['net','Net electricity cost','Includes standing charge & recorded rewards']
+  ['net','Net electricity cost','Includes standing charge & issued credits']
  ]){
   const item=document.createElement('div');item.className='fox-daily-cost-tile';
   const labelNode=document.createElement('small');labelNode.textContent=label;
@@ -105,7 +105,7 @@ function setup(){
   const pretty=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
   date.textContent=data.day?'Most recent day with readings · '+pretty(data.day):'Awaiting dated meter readings';
   for(const key of Object.keys(fields))fields[key].strong.textContent=cash(data[key]);
-  fields.net.caption.textContent=(data.estimated?'Supplier estimate · ':'')+'Includes standing charge & recorded rewards; negative means credit';
+  fields.net.caption.textContent=(data.estimated?'Supplier estimate · ':'')+'Includes standing charge & issued credits; negative means credit';
   const messages=[];
   if(source?.stale)messages.push('Refresh failed; displayed readings may be stale.');
   if(data.day&&data.latest!==data.day)messages.push('Latest completed date '+pretty(data.latest)+' awaiting readings.');

@@ -57,6 +57,7 @@ def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS bill_credits (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS kraken_import_estimates (start REAL PRIMARY KEY,end REAL,energy REAL,home_low_kwh REAL,home_low_gbp REAL,home_standard_kwh REAL,home_standard_gbp REAL,ev_low_kwh REAL,ev_low_gbp REAL,ev_standard_kwh REAL,ev_standard_gbp REAL,standing_gbp REAL,retrieved_at REAL)')
     db.execute('CREATE TABLE IF NOT EXISTS kraken_reward_credits (id TEXT PRIMARY KEY,day TEXT NOT NULL,pence INTEGER NOT NULL,active INTEGER NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS kraken_account_credits (id TEXT PRIMARY KEY,day TEXT NOT NULL,kind TEXT NOT NULL,pence INTEGER NOT NULL,status TEXT NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS bill_periods (id TEXT PRIMARY KEY,start_day TEXT NOT NULL,end_day TEXT NOT NULL,import_kwh REAL NOT NULL,import_gbp REAL NOT NULL,export_kwh REAL NOT NULL,export_gbp REAL NOT NULL,standing_gbp REAL NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS foxcloud_samples (time REAL NOT NULL,metric TEXT NOT NULL,value REAL NOT NULL,quality TEXT NOT NULL,retrieved_at REAL NOT NULL,PRIMARY KEY(metric,time))')
     db.execute('CREATE INDEX IF NOT EXISTS foxcloud_samples_time ON foxcloud_samples(time)')
@@ -131,9 +132,11 @@ def read(db):
                               importCost=cost_in,exportIncome=cost_out,standingCharge=standing,
                               pnl=cost_out-cost_in,netCostIncludingStanding=cost_in+standing-cost_out))
     from kraken_rewards import merge
-    credits,credit_conflicts=merge(
+    credits,pending_credits,credit_conflicts=merge(
         db.execute('SELECT day,kind,amount FROM bill_credits ORDER BY day,id'),
-        db.execute('SELECT day,pence FROM kraken_reward_credits WHERE active=1 ORDER BY day,id'))
+        db.execute("""SELECT day,kind,pence,status FROM kraken_account_credits
+            UNION ALL SELECT day,'charge-pack',pence,'issued' FROM kraken_reward_credits
+            WHERE active=1 AND id NOT IN (SELECT id FROM kraken_account_credits)"""))
     estimates=[]
     for s,e,v,hl,hlc,hs,hsc,el,elc,es,esc,standing,retrieved in db.execute(
         'SELECT * FROM kraken_import_estimates ORDER BY start'):
@@ -153,5 +156,5 @@ def read(db):
     sync=db.execute('SELECT state,mode,last_attempt,last_success,last_failure FROM octopus_sync_status WHERE id=1').fetchone()
     sync_status=dict(zip(('state','mode','lastAttempt','lastSuccess','lastFailure'),sync)) if sync else None
     return dict(streams=streams, tariffs=tariffs, providerDays=summaries, backfill=backfill,syncStatus=sync_status,
-                standingCharges=standing_charges,billCredits=credits,supplierEstimates=estimates,
+                standingCharges=standing_charges,billCredits=credits,pendingBillCredits=pending_credits,supplierEstimates=estimates,
                 billPeriods=statements,creditConflicts=credit_conflicts,foxcloudDaily=foxcloud,foxcloudSampleDays=sampled)

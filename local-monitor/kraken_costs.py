@@ -177,6 +177,17 @@ def fetch_range(token,account,mpan,start,end,diagnostics=None):
     return rows
 
 
+def refresh_credits(credentials,path,token=None):
+    import kraken_rewards
+    if token is None:
+        token=request(AUTH,dict(key=credentials['api_key']))['obtainKrakenToken']['token']
+    rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-05')
+    with sqlite3.connect(path,timeout=30) as db:
+        kraken_rewards.save(db,rewards,snapshot=True)
+    print(str(len(rewards))+' explicitly titled credit transactions checked; issued and pending credits are separated and statement duplicates reconciled.')
+    return len(rewards)
+
+
 def run(credentials,path,recent=False):
     import backfill
     with sqlite3.connect(path) as db:
@@ -190,6 +201,11 @@ def run(credentials,path,recent=False):
     token=request(AUTH,dict(key=credentials['api_key']))['obtainKrakenToken']['token']
     if not isinstance(token,str) or not token:
         raise ValueError('No authentication token')
+    # Refresh account credits independently of whether new cost intervals match.
+    try:
+        refresh_credits(credentials,path,token)
+    except Exception:
+        print('Automatic reward lookup unavailable; previously stored credits retained.',file=sys.stderr)
     pending={}
     diagnostics=Counter()
     cursor=start
@@ -215,16 +231,6 @@ def run(credentials,path,recent=False):
         print('Skipped intervals: '+json.dumps(dict(diagnostics),sort_keys=True))
     if not matched:
         raise ValueError('No tax-inclusive supplier estimates matched the meter')
-    # Reward recovery is opportunistic, independent of the cost estimates. If
-    # this API is unavailable, leave imported statement lines untouched.
-    try:
-        import kraken_rewards
-        rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-05')
-        with sqlite3.connect(path,timeout=30) as db:
-            kraken_rewards.save(db,rewards)
-        print(str(len(rewards))+' explicitly titled reward transactions checked; statement duplicates are reconciled by date and amount.')
-    except Exception:
-        print('Automatic reward lookup unavailable; documented statement credits retained.',file=sys.stderr)
     return matched
 
 

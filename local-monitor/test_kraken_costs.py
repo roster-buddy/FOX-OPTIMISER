@@ -150,6 +150,16 @@ class KrakenTests(unittest.TestCase):
             self.assertTrue(r['statements'][0]['aggregateMatches'])
             self.assertIsNone(r['battery']['verifiedSavingsGbp'])
             self.assertAlmostEqual(r['lifetime']['creditsIncludedInNetWithStandingGbp'],.81)
+            # Pending points do not affect issued net; issued points do.
+            kraken_rewards.save(db,[('points',day.isoformat(),'octopoints',218,'pending')])
+            r=finance.report(accounting.read(db),end)
+            self.assertAlmostEqual(r['lifetime']['pendingAccountCreditGbp'],2.18)
+            self.assertAlmostEqual(r['days'][-1]['netWithStandingAndCreditsGbp'],.576-.23976+.81-.49224)
+            kraken_rewards.save(db,[('points',day.isoformat(),'octopoints',218,'issued')])
+            r=finance.report(accounting.read(db),end)
+            self.assertAlmostEqual(r['lifetime']['octopointsCreditGbp'],2.18)
+            self.assertAlmostEqual(r['days'][-1]['netWithStandingAndCreditsGbp'],.576-.23976+.81+2.18-.49224)
+            kraken_rewards.save(db,[('points',day.isoformat(),'octopoints',218,'excluded')])
             # A correction or missing export removes matched net, not the credit.
             db.execute("DELETE FROM raw_meter_intervals WHERE direction='export' AND start=?",(start,))
             r=finance.report(accounting.read(db),end)
@@ -189,6 +199,43 @@ class KrakenTests(unittest.TestCase):
             r=finance.report(result,finance.civil_start(date(2026,12,1)))
             self.assertAlmostEqual(r['lifetime']['chargePackCreditGbp'],2.04)
             self.assertIsNone(r['days'][-1]['chargePackCreditGbp'])
+
+    def test_posted_credits_status_and_snapshot(self):
+        def tx(ident,title,amount,**extra):
+            r=dict(__typename='Credit',id=ident,postedDate='2026-12-03',title=title,
+                   amount=amount,isIssued=False,isReversed=False,isHeld=False)
+            r.update(extra)
+            return r
+        entries=[tx('pack1','Charge Pack reward',77),tx('pack2','Charge Pack reward',77),
+                 tx('points','Points redeemed for account credit',218),
+                 tx('held','Charge Pack reward',99,isHeld=True),
+                 tx('reversed','Charge Pack reward',99,isReversed=True),
+                 tx('gesture','Customer service gesture',3000),
+                 tx('happy','Weekend Happy Hour',149)]
+        def response(items):
+            return dict(account=dict(transactions=dict(edges=[dict(node=x) for x in items],
+                        pageInfo=dict(hasNextPage=False,endCursor=None))))
+        def read(items):
+            with patch.object(kraken,'request',return_value=response(items)):
+                return kraken_rewards.read_transactions(kraken.request,'token','account','2026-10-05')
+        with sqlite3.connect(':memory:') as db:
+            rows=read(entries)
+            self.assertEqual(len(rows),5)
+            kraken_rewards.save(db,rows,snapshot=True)
+            h=accounting.read(db)
+            self.assertEqual(h['billCredits'],[])
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['pendingBillCredits']),3.72)
+            entries[0]['isIssued']=True
+            entries[2]['isIssued']=True
+            kraken_rewards.save(db,read(entries),snapshot=True)
+            h=accounting.read(db)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),2.95)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['pendingBillCredits']),.77)
+            entries[0]['isReversed']=True
+            kraken_rewards.save(db,read([x for x in entries if x['id']!='pack2']),snapshot=True)
+            h=accounting.read(db)
+            self.assertEqual(h['pendingBillCredits'],[])
+            self.assertEqual(h['billCredits'],[dict(day='2026-12-03',kind='octopoints',gbp=2.18)])
 
     def test_auth_no_redirect_and_requests_only_to_fixed_origin(self):
         from io import BytesIO
