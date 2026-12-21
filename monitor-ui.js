@@ -139,8 +139,34 @@
   var ohmeAvailable = false;
   window.FoxLocalEvState={data:null};
   var previousGuard=null;
+  function renderSmartAdvice(data){
+    const advice=window.FoxChargeAdapter?.liveAdvice?.(data);
+    const anchor=document.getElementById('priceStatus');
+    if(!anchor||!advice)return;
+    let panel=document.getElementById('foxLiveSmartCharge');
+    if(!panel){
+      panel=document.createElement('div');
+      panel.id='foxLiveSmartCharge';
+      panel.className='status';
+      panel.style.display='block';
+      panel.style.marginTop='12px';
+      anchor.after(panel);
+    }
+    const lines=[advice.title,advice.detail,advice.recommendation,
+      advice.schedule?'Ohme reported schedule (UK clock times, dates unverified): '+advice.schedule:
+        'Ohme schedule unavailable or stale.'];
+    const signature=lines.join('\n');
+    if(panel.dataset.signature===signature)return;
+    panel.dataset.signature=signature;
+    panel.replaceChildren(...lines.map((line,i)=>{
+      const el=document.createElement(i===0?'strong':'p');
+      el.textContent=line;
+      return el;
+    }));
+  }
   function updateEvGuard(data){
     window.FoxLocalEvState.data=data;
+    renderSmartAdvice(data);
     const guard=window.FoxChargeAdapter?.liveGuard?.(data);
     if(!guard)return;
     const key=guard.hold+':'+guard.mode;
