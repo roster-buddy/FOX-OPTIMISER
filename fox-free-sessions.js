@@ -1,6 +1,26 @@
 "use strict";
 // FOX OCTOPUS SESSIONS V3 - Apple Calendar-inspired month/day editor
-// Browser-local bookings only. No automatic Octopus opt-in or inverter commands.
+// Provider observations and browser-local bookings remain separate.
+const foxProviderSessionsView = (() => {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Europe/London', year:'numeric', month:'2-digit', day:'2-digit'
+  });
+  const dayKey = t => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map(v => [v.type,v.value]));
+    return p.year+'-'+p.month+'-'+p.day;
+  };
+  const forDay = (payload,day,now=Date.now()) => (payload?.events || []).filter(e =>
+    Number.isFinite(e.start) && Number.isFinite(e.end) && e.end>e.start &&
+    ['joined','available','reported'].includes(e.status) &&
+    (e.status!=='available' || e.end>now) &&
+    dayKey(e.start)<=day && dayKey(e.end-1)>=day);
+  const statusLabel = {joined:'Joined',available:'Available',reported:'Reported · booking unconfirmed'};
+  const kindLabel = {powerDown:'Power Down',powerUp:'Power Up',happyHour:'Weekend Happy Hour',
+    powerUpOrHappyHour:'Power Up / Happy Hour'};
+  return {dayKey,forDay,statusLabel,kindLabel};
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports=foxProviderSessionsView;
+else
 (() => {
   if (document.getElementById('foxSessionsV3')) return;
   const STORE = 'fox-octopus-sessions-v1';
@@ -38,6 +58,54 @@
     validDay(k) && v === true));
   let selected = localDay();
   let mode = 'month';
+  let provider = null, providerConnected = false;
+  const providerClock = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Europe/London', day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  });
+  function renderProvider() {
+    const status = document.getElementById('foxProviderSessionStatus');
+    if (!status) return;
+    const notes = [];
+    if (!provider) notes.push('Automatic Octopus sessions: awaiting Home Assistant readings.');
+    else {
+      if (!providerConnected) notes.push('Octopus connection unavailable; last observations may be stale.');
+      if (provider.multipleAccounts) notes.push('More than one Octopus account detected; automatic sessions unavailable.');
+      else {
+        notes.push('Happy Hour tokens: '+(Number.isInteger(provider.tokens)?provider.tokens:'Unavailable'));
+        if (!provider.powerUpUpdatedAt) notes.push('Power Up / Happy Hour schedule unavailable. Enable Octoplus Power Up Events in Home Assistant.');
+        else notes.push('Power Up / Happy Hour source updated '+providerClock.format(provider.powerUpUpdatedAt)+' UK');
+        if (provider.powerDownUpdatedAt) notes.push('Power Down source updated '+providerClock.format(provider.powerDownUpdatedAt)+' UK');
+      }
+    }
+    status.textContent=notes.join(' · ');
+    renderProviderDay();
+  }
+  function renderProviderDay() {
+    const host = document.getElementById('foxProviderDaySessions');
+    if (!host) return;
+    host.replaceChildren();
+    const heading=document.createElement('strong');
+    heading.textContent='Sessions reported by Octopus';
+    host.append(heading);
+    const events=foxProviderSessionsView.forDay(provider,selected);
+    if (!events.length) {
+      const p=document.createElement('p');
+      p.textContent='No supplier session observation for this date. This does not prove no session was booked.';
+      host.append(p);
+    }
+    for (const e of events) {
+      const row=document.createElement('div');
+      row.className='fox-session-summary-line';
+      row.textContent=providerClock.format(e.start)+' – '+providerClock.format(e.end)+' UK · '+
+        (foxProviderSessionsView.kindLabel[e.kind] || 'Octopus session')+' · '+
+        foxProviderSessionsView.statusLabel[e.status]+
+        (e.archived?' · saved history':'')+
+        (e.availability?' · capacity '+e.availability.toLowerCase():'')+
+        (Number.isInteger(e.tokenCost)?' · '+e.tokenCost+' tokens':'')+
+        (Number.isInteger(e.rewardedOctopoints)?' · '+e.rewardedOctopoints+' points awarded':'');
+      host.append(row);
+    }
+  }
 
   const countFree = (day, entries = saved) => Object.entries(entries)
     .filter(([k, v]) => k.startsWith(day + 'T') && free(v.type)).length;
@@ -116,6 +184,7 @@
     const rows = document.getElementById('foxSessionHours');
     if (!rows) return;
     rows.replaceChildren();
+    renderProviderDay();
     const type = document.getElementById('foxSessionType').value;
     document.getElementById('foxSessionDayTitle').textContent = displayDate(selected);
     document.getElementById('foxSessionType').value = type;
@@ -218,6 +287,20 @@
         }
         badge.textContent = `${(n / 2).toFixed(1)}h Octopus`;
       } else if (badge) badge.remove();
+      let auto=cell.querySelector('.fox-provider-session-badge');
+      const events=foxProviderSessionsView.forDay(provider,day);
+      const labels=['joined','available','reported'].map(status=>{
+        const n=events.filter(e=>e.status===status).length;
+        return n?n+' '+status:'';
+      }).filter(Boolean);
+      if (labels.length) {
+        if (!auto) {
+          auto=document.createElement('div');
+          auto.className='fox-provider-session-badge';
+          cell.append(auto);
+        }
+        auto.textContent=labels.join(' · ')+(providerConnected?'':' · stale');
+      } else if (auto) auto.remove();
     }
   }
 
@@ -314,6 +397,8 @@
       #v4CalendarGrid .fox-session-calendar-cell { cursor:pointer; min-height:68px; text-align:left!important; padding:7px!important; }
       #v4CalendarGrid .fox-session-calendar-cell:hover { border-color:#65d5b2!important; }
       #v4CalendarGrid .fox-session-calendar-cell:focus-visible { outline:2px solid #7bdfc1; }
+      .fox-provider-session-badge { color:#c4b5fd; font-size:11px; margin-top:5px; overflow-wrap:anywhere; }
+      #foxProviderSessionStatus, #foxProviderDaySessions { background:#18263a; border-radius:8px; padding:12px; margin:12px 0; color:#c6d4e8; }
       .fox-session-badge { display:inline-block; color:#87f0ca; font-size:11px; margin-top:5px; line-height:1.2; }
       .fox-session-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin:16px 0; }
       .fox-session-mode { display:flex; gap:6px; }
@@ -347,6 +432,7 @@
           <button type="button" class="secondary" id="foxDayMode" aria-pressed="false">Day</button>
         </div>
       </div>
+      <p id="foxProviderSessionStatus" class="note"></p>
       <p id="foxSessionMonthHint">Tap a calendar date above to see its hourly sessions and tick any you've opted into through Octopus.</p>
       <div id="foxSessionDay" hidden>
         <div class="fox-session-day-toolbar">
@@ -355,7 +441,8 @@
           <strong id="foxSessionDayTitle"></strong>
           <button type="button" class="secondary" id="foxNextDay">›</button>
         </div>
-        <label for="foxSessionType">Session type to select</label>
+        <div id="foxProviderDaySessions"></div>
+        <label for="foxSessionType">Manual session record (separate)</label>
         <select id="foxSessionType" class="fox-session-select">
           <option value="happy">Weekend Happy Hour — full hours</option>
           <option value="powerup">Power Up reward — half-hour periods</option>
@@ -393,12 +480,19 @@
       decorateMonth();
       if (mode === 'day') drawHours();
     };
+    renderProvider();
     decorateMonth();
     setMode('month');
   }
 
   // Future modelling code can read the exact saved booking selections.
   window.foxOctopusSessions = {
+    setProviderSessions(payload,connected) {
+      if (payload?.quality==='ha_octoplus_observations') provider=payload;
+      providerConnected=Boolean(connected && payload?.quality==='ha_octoplus_observations');
+      renderProvider();
+      decorateMonth();
+    },
     getForDay(day) {
       if (!validDay(day)) return {};
       return Object.fromEntries(Object.entries(saved).filter(([key]) => key.startsWith(day + 'T')));

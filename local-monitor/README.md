@@ -485,3 +485,17 @@ missing data breaks a run. This heuristic is not proof of absence and never
 automatically excludes records. Confirmed absences affect household learning
 only; battery charging, metered export, credits, and all financial reports
 continue to include those dates. Solar learning should include them too.
+
+### Octoplus session observations
+
+The read-only Home Assistant polling bridge displays reported Octoplus sessions and
+Weekend Happy Hour token balance in the calendar. In Home Assistant, enable
+**Octoplus Power Up Session Events** under Settings → Devices & services →
+Octopus Energy → Entities (disabled by default). Power Down events are read
+when present. Explicit joined events are marked joined; available events are
+not booked; the generic Power Up events list is marked booking unconfirmed.
+Capacity and token cost are shown when present. Ended joined/reported events
+are retained in a separate account-scoped local SQLite table; expired offers
+are omitted. Supplier observations do not alter manual selections, logged
+electricity prices, financial credits or optimisation forecasts. No service
+calls, token spending, opt-ins or inverter commands are sent.

@@ -155,6 +155,8 @@
       if (!response.ok) throw new Error('Connection failed');
       var data = await response.json();
       updateEvGuard(data);
+      window.foxOctopusSessions?.setProviderSessions?.(data.octopusSessions,
+        data.connected && Date.now()/1000-data.fetched_at<180);
       ohmeAvailable = data.connected && typeof data.readings?.ev_power?.value === 'number';
       connectionSummary();
       var age = data.fetched_at ? Math.floor(Date.now()/1000-data.fetched_at) : null;
@@ -172,6 +174,7 @@
       });
     } catch (_error) {
       updateEvGuard(null);
+      window.foxOctopusSessions?.setProviderSessions?.(null,false);
       panel.querySelector('[data-status]').textContent = 'Local connector unavailable. Previously shown readings may be stale.';
     }
   }

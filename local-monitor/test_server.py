@@ -57,6 +57,19 @@ class Tests(unittest.TestCase):
             with sqlite3.connect(Path(tmp)/'readings.sqlite3') as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM snapshots').fetchone()[0], 2)
 
+    def test_session_observations_separate_from_snapshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor=server.Monitor({},Path(tmp))
+            readings=server.normalize([{'entity_id':'sensor.octopus_energy_example_octoplus_weekend_happy_hour_tokens','state':'11'}])
+            with patch.object(server,'fetch_states',return_value=readings): monitor.poll_once()
+            self.assertTrue(monitor.latest['connected'])
+            self.assertEqual(monitor.latest['octopusSessions']['tokens'],11)
+            self.assertNotIn('_accountScope',monitor.latest['octopusSessions'])
+            with sqlite3.connect(Path(tmp)/'readings.sqlite3') as db:
+                payload=json.loads(db.execute('SELECT payload FROM snapshots').fetchone()[0])
+                self.assertNotIn('octopusSessions',payload)
+                self.assertNotIn('_octopusSessions',payload['readings'])
+
     def test_missing_and_nonfinite_are_not_zero(self):
         rows = server.normalize([
             {'entity_id': server.SENSORS['solar'], 'state': '0', 'attributes': {'unit_of_measurement': 'kW'}},
