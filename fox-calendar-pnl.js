@@ -42,14 +42,16 @@ function monthBenefits(reports,year,month){
 }
 function recoverySummary(reports,year,month){
  const days=new Date(Date.UTC(year,month+1,0)).getUTCDate();
- let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,points=0,pending=0,count=0,complete=0;
+ let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,points=0,pending=0,pendingPack=0,pendingPoints=0,count=0,complete=0;
  for(let day=1;day<=days;day++){
   const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
-  const r=reports.get(key);if(!r||!Number.isFinite(r.recoveryGbp))continue;
+  const r=reports.get(key);if(!r)continue;
+  pending+=r.pendingCreditGbp??0;pendingPack+=r.pendingChargePackGbp??0;pendingPoints+=r.pendingOctopointsGbp??0;
+  if(!Number.isFinite(r.recoveryGbp))continue;
   net+=r.recoveryGbp;house+=r.batteryHouseGrossGbp;solar+=r.solarHouseGrossGbp;
-  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;points+=r.octopointsCreditGbp??0;pending+=r.pendingCreditGbp??0;count++;if(r.complete)complete++;
+  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;points+=r.octopointsCreditGbp??0;count++;if(r.complete)complete++;
  }
- return {net:count?net:null,house,solar,exports,charge,rewards,points,pending,count,complete,days};
+ return {net:count?net:null,house,solar,exports,charge,rewards,points,pending,pendingPack,pendingPoints,count,complete,days};
 }
 const api={dayResult,monthSummary,monthBenefits,recoverySummary};
 if(node){module.exports=api;return;}
@@ -64,16 +66,17 @@ function render(){
  summary.className='fox-month-pnl '+state(s.net);
  summary.replaceChildren();
  const title=document.createElement('strong');
- title.textContent=s.net===null?'Investment recovery · awaiting readings':'Estimated investment recovery · '+cash(s.net);
+ title.textContent=s.net===null?'Recorded investment recovery · awaiting readings':'Recorded investment recovery · '+cash(s.net);
  summary.append(title);
  const detail=document.createElement('p');
  detail.textContent=s.count===0?'No matched battery, meter, tariff or reward records yet.':
-  s.count+' of '+s.days+' days with estimates · '+s.complete+' fully matched. Missing intervals are excluded; partial totals may omit costs or benefits.';
+  s.count+' of '+s.days+' days with recorded results · '+s.complete+' fully matched. Missing intervals are excluded; partial totals may omit costs or benefits. Calculated battery allocations and historical tariff assumptions are not verified meter flows.';
  summary.append(detail);
- if(s.count){
+ if(s.count||s.pending){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
-  extra.textContent='Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
-   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Redeemed Octopoints '+cash(s.points)+(s.pending?' · Includes '+cash(s.pending)+' awaiting issue (provisional).':'.');
+  extra.textContent=s.count?'Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Issued Charge Pack rewards '+cash(s.rewards)+' · Issued redeemed Octopoints '+cash(s.points)+'.':'';
+  if(s.pending)extra.textContent+=' Awaiting issue (not counted): '+cash(s.pending)+' · Charge Pack '+cash(s.pendingPack)+' · Octopoints '+cash(s.pendingPoints)+'.';
   summary.append(extra);
  }
  const offset=(new Date(year,month,1).getDay()+6)%7;
@@ -83,8 +86,8 @@ function render(){
   const amount=cell.children[1];if(!amount)continue;
   const row=recovery.get(key),value=Number.isFinite(row?.recoveryGbp)?row.recoveryGbp:null;
   cell.dataset.pnl=state(value);amount.className='fox-day-pnl';
-  amount.textContent=value===null?'Awaiting readings':(row.complete&&!row.pendingCreditGbp?'':'~')+(value>0?'+':'')+cash(value);
-  const label=value===null?'Investment recovery unavailable':(row.complete&&!row.pendingCreditGbp?'Estimated recovery ':'Partial estimated recovery ')+cash(value)+(row.creditOnly?' · Credits only; energy day unfinished':'')+(row.pendingCreditGbp?' · Includes '+cash(row.pendingCreditGbp)+' awaiting issue':'');
+  amount.textContent=value===null?(row?.pendingCreditGbp?'Credits awaiting issue':'Awaiting readings'):(row.complete?'':'~')+(value>0?'+':'')+cash(value);
+  const label=(value===null?'Investment recovery unavailable':(row.complete?'Recorded recovery ':'Partial recorded recovery ')+cash(value))+(row?.creditOnly?' · Credits only; energy day unfinished':'')+(row?.pendingCreditGbp?' · '+cash(row.pendingCreditGbp)+' awaiting issue (not counted)':'');
   cell.title=key+' · '+label+' · Open Happy Hour / Octopus sessions';
   cell.setAttribute('aria-label',key+', '+label+'. Open Happy Hour and Octopus sessions');
  }
@@ -93,11 +96,11 @@ function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
  calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Select a date to view estimated investment recovery or record Octopus sessions. Electricity bills are separate. Accounting days end at 23:30 UK time';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Select a date to view recorded investment recovery or record Octopus sessions. Electricity bills are separate. Accounting days end at 23:30 UK time';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
- const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: estimated recovery · Red: estimated loss · ~ partial or provisional estimate · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
+ const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: recorded recovery · Red: recorded loss · ~ incomplete or unconfirmed data · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
  const actual=document.getElementById('foxActualCosts');if(actual&&actual.parentElement===calendar.parentElement)actual.before(calendar);
  const original=v4RenderCalendar;
  v4RenderCalendar=function(...args){original(...args);render();};
@@ -110,11 +113,13 @@ root.FoxCalendarPnl={...api,
  getRecoveryHistory(){return Array.from(recovery.values());},
  setRecovery(payload){
   recovery.clear();
-  if(payload?.quality==='estimated_system_recovery'&&Array.isArray(payload.days)){
+  if(payload?.quality==='recorded_system_recovery'&&Array.isArray(payload.days)){
    for(const r of payload.days){
-    if(/^\d{4}-\d{2}-\d{2}$/.test(r?.day)&&(r.matchedIntervals>0||r.exportIntervals>0||r.rewardCount>0)&&
-      ['recoveryGbp','batteryHouseGrossGbp','solarHouseGrossGbp','exportGbp','gridChargeCostGbp'].every(k=>Number.isFinite(r[k])))
-       recovery.set(r.day,r);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(r?.day))continue;
+    const usable=(r.matchedIntervals>0||r.exportIntervals>0||r.rewardCount>0)&&
+      ['recoveryGbp','batteryHouseGrossGbp','solarHouseGrossGbp','exportGbp','gridChargeCostGbp'].every(k=>Number.isFinite(r[k]));
+    const pendingOnly=r.recoveryGbp===null&&r.pendingCreditCount>0&&Number.isFinite(r.pendingCreditGbp);
+    if(usable||pendingOnly)recovery.set(r.day,r);
    }
   }
   render();
