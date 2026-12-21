@@ -302,11 +302,13 @@ function chargingPolicyV420(){
  try{
   cfg=JSON.parse(localStorage.getItem('fox-charging-v06-settings')||'{}')||{};
  }catch{}
+ const guard=window.FoxLocalEvState?window.FoxChargeAdapter.liveGuard(window.FoxLocalEvState.data):null;
  return {
   ...(window.foxChargingScenarioV420||{
    mode:'unknown',confirmed:false,evSchedule:[],smartWindows:[]
   }),
-  liveEvGuard:window.FoxLocalEvState?window.FoxChargeAdapter.liveGuard(window.FoxLocalEvState.data).hold:false,
+  liveEvGuard:guard?.baseHold??false,
+  liveWindow:guard?.windowHold?guard.window:null,
   cheapP:settings.cheapImport,peakP:settings.peakImport,
   gridKW:Number.isFinite(cfg.gridKw)?cfg.gridKw:8.3,
   evMaxKW:Number.isFinite(cfg.evKw)?cfg.evKw:6.63
