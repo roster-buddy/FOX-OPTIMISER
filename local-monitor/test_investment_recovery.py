@@ -207,13 +207,45 @@ class RecoveryTests(unittest.TestCase):
                                     ('b','2026-11-03','octopoints',218,'pending'),
                                     ('c','2026-11-04','octopoints',421,'issued')])
             out=recovery.report(db,accounting.read(db),self.start)
-            self.assertAlmostEqual(out['lifetime']['recoveryGbp'],2.90)
+            self.assertAlmostEqual(out['lifetime']['recoveryGbp'],.72)
             self.assertAlmostEqual(out['lifetime']['pendingCreditGbp'],2.18)
-            self.assertAlmostEqual(out['lifetime']['octopointsCreditGbp'],2.18)
+            self.assertEqual(out['lifetime']['octopointsCreditGbp'],0)
+            self.assertEqual(out['lifetime']['rewardCount'],1)
+            self.assertEqual(out['lifetime']['pendingCreditCount'],1)
+            self.assertAlmostEqual(out['lifetime']['pendingOctopointsGbp'],2.18)
+            self.assertIsNone(out['days'][-1]['recoveryGbp'])
             self.assertEqual(out['days'][-1]['day'],'2026-11-03')
             self.assertTrue(out['days'][-1]['creditOnly'])
             self.assertEqual(out['days'][-1]['expectedIntervals'],0)
             self.assertFalse(out['days'][-1]['complete'])
+            # Issuance increases the recorded amount once, even before energy is complete.
+            kraken_rewards.save(db,[('b','2026-11-03','octopoints',218,'issued')])
+            out=recovery.report(db,accounting.read(db),self.start)
+            self.assertAlmostEqual(out['lifetime']['recoveryGbp'],2.90)
+            self.assertAlmostEqual(out['lifetime']['octopointsCreditGbp'],2.18)
+            self.assertEqual(out['lifetime']['pendingCreditGbp'],0)
+            self.assertEqual(out['days'][-1]['recoveryGbp'],2.18)
+            self.assertIsNone(out['forecast'])
+
+    def test_pending_pack_and_points_excluded_throughout_history(self):
+        import kraken_rewards
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            kraken_rewards.save(db,[
+                ('old-pack','2026-11-29','charge-pack',1551,'issued'),
+                ('old-points','2026-11-25','octopoints',421,'issued'),
+                ('new-pack','2026-12-16','charge-pack',763,'pending'),
+                ('new-points','2026-12-21','octopoints',218,'pending')])
+            now=finance.civil_start(date(2026,12,21))+9*3600
+            report=recovery.report(db,accounting.read(db),now)
+            self.assertAlmostEqual(report['lifetime']['recoveryGbp'],19.72)
+            self.assertAlmostEqual(report['lifetime']['pendingCreditGbp'],9.81)
+            dec=next(m for m in report['months'] if m['month']=='2026-12')
+            self.assertIsNone(dec['recoveryGbp'])
+            self.assertAlmostEqual(dec['pendingChargePackGbp'],7.63)
+            self.assertAlmostEqual(dec['pendingOctopointsGbp'],2.18)
+            self.assertEqual(dec['rewardCount'],0)
+            self.assertEqual(dec['pendingCreditCount'],2)
 
 
 if __name__=='__main__':

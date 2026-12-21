@@ -257,7 +257,7 @@
           paragraph(section,'Neither export origin, physical EV exclusion nor storage conversion losses can be determined from daily totals alone. No battery financial benefit is inferred here.');
         }
       }
-      paragraph(output,'Strict verified battery-only return (separate from combined investment estimate): '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Issued Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
+      paragraph(output,'Strict verified battery-only return (separate from calculated combined investment recovery): '+fmt(finance.battery.verifiedSavingsGbp)+'. '+finance.battery.reason+' Issued Charge Pack rewards since installation: '+fmt(finance.battery.knownChargePackRewardsGbp)+'. These count in net energy results and are shown separately from unverified battery savings; do not add them twice. No future rewards are assumed.');
       const table=document.createElement('table');table.style.cssText='width:100%;min-width:730px;border-collapse:collapse';
       const header=table.createTHead().insertRow();
       for(const label of ['End date','Import kWh · recorded cost','Supplier estimate','Export kWh · income','Grid P&L','Vs 12p','Standing¹','Issued credits¹','Net incl. standing & credits²']){const th=document.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:6px';header.append(th);}
@@ -313,7 +313,7 @@
       window.FoxDailyDashboardData={finance:data.finance,stale:false};
       document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       var status = panel.querySelector('[data-history-status]');
-      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Investment calendar estimates are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes issued account credits in matched-day net results.';
+      status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Recorded investment recovery calculations are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes issued account credits in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
       ['import','export'].forEach(function(direction){
         var b=data.backfill?.[direction];if(!b?.intervals)return;
@@ -334,7 +334,7 @@
           if(li.textContent.startsWith('Fox ESS:')) li.textContent='Fox ESS: live snapshots connected; battery source-cost history not yet verified.';
         });
         actual.querySelectorAll('p').forEach(function(p){
-          if(p.textContent.startsWith('Waiting for your hardware')) p.textContent='Local monitoring is connected. Actual grid accounting and estimated investment recovery are shown separately.';
+          if(p.textContent.startsWith('Waiting for your hardware')) p.textContent='Local monitoring is connected. Actual grid accounting and recorded investment recovery are shown separately.';
           if(p.textContent.startsWith('Confirmed import rates')) p.textContent='Actual costs use the rate supplied with each historical Octopus interval. Planner defaults and current rates are not used to price past consumption.';
           if(p.id==='foxActualPeriod') p.textContent=p.textContent.replace('No recorded readings connected.','Only complete recorded accounting periods are eligible.');
         });

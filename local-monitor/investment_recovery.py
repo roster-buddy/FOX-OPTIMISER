@@ -1,4 +1,4 @@
-"""Read-only combined solar/battery investment recovery (conditional estimate).
+"""Read-only combined solar/battery investment recovery from historical records.
 
 Account for the actual metered export once, avoided peak-price household energy,
 and estimated cost of grid energy entering the battery. Keep actual bill and
@@ -13,20 +13,20 @@ from foxcloud_samples import integrate
 from tariff_policy import regular_cheap, avoidance_rate, observed_charging_slots, observed_ev_slots
 
 TARGET = 4800
-QUALITY = 'estimated_system_recovery'
+QUALITY = 'recorded_system_recovery'
 MIN_COVERAGE = .95
 FIELDS = ('batteryHouseKwh', 'solarHouseKwh', 'gridChargeKwh', 'batteryExportKwh',
           'otherExportKwh', 'evExcludedKwh', 'batteryHouseGrossGbp', 'solarHouseGrossGbp',
           'gridChargeCostGbp', 'batteryExportGbp', 'otherExportGbp', 'exportGbp', 'recoveryGbp',
           'batteryHousePeakKwh', 'batteryHouseCheapKwh', 'batteryHousePeakGbp', 'batteryHouseCheapGbp')
 ASSUMPTIONS = [
-    'Combined solar and battery investment recovery, not a verified battery-only return or actual bill.',
+    'Historical recovery calculated from recorded data only, not a future forecast, verified battery-only return or actual bill. Power-sample integration, flow allocation and supplier cost provenance remain explicitly conditional.',
     'Household battery energy avoided uses the dated Home low rate from 23:30 to 05:30 London time and the dated standard rate otherwise, unless dated Ohme observations identify active dynamic/smart charging. Max Charge never grants an extra cheap half-hour. Unconfirmed daytime peak assumptions are labelled; missing band prices are not replaced by the other band. Charging debits still use observed Home import costs.',
     'FoxCloud power samples are treated as AC-equivalent estimates. Charging up to Home-billed meter import is allocated to grid charging; metered export up to discharge is attributed to battery first. Remaining export is counted once as other (typically solar) export.',
     'Supplier EV-billed intervals or intervals with observed Ohme charging receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
-    'Posted Charge Pack rewards and redeemed points are added once on their provider posting date; unissued credits are provisional and separately identified. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
+    'Only issued Charge Pack rewards and redeemed points are added once on their provider posting date; posted credits awaiting issue are shown separately and excluded from recovery. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
     'All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 
@@ -112,6 +112,9 @@ def aggregate(days):
                 rewardCount=sum(d.get('rewardCount',0) for d in used),
                 chargePackRewardGbp=sum(d.get('chargePackRewardGbp',0) for d in days),
                 octopointsCreditGbp=sum(d.get('octopointsCreditGbp',0) for d in days),
+                pendingCreditCount=sum(d.get('pendingCreditCount',0) for d in days),
+                pendingChargePackGbp=sum(d.get('pendingChargePackGbp',0) for d in days),
+                pendingOctopointsGbp=sum(d.get('pendingOctopointsGbp',0) for d in days),
                 pendingCreditGbp=sum(d.get('pendingCreditGbp',0) for d in days),
                 exportIntervals=sum(d['exportIntervals'] for d in used),
                 uncertainRateIntervals=sum(d['uncertainRateIntervals'] for d in used),
@@ -139,8 +142,9 @@ def report(db, history, now, ohme_evidence=None):
         for item in history.get(key,[]):
             if item.get('kind') in ('charge-pack','octopoints') and math.isfinite(item['gbp']):
                 rewards.setdefault(item['day'],[]).append((item['kind'],item['gbp'],pending))
-    if last >= first:
-        start, end = finance.boundary(first-timedelta(days=1)), finance.boundary(last)
+    if today >= first:
+        start = finance.boundary(first-timedelta(days=1))
+        end = max(start,finance.boundary(last))
         windows = {}
         for metric in ('charge','discharge','pv','load','meter2'):
             points = db.execute('SELECT time,value FROM foxcloud_samples WHERE metric=? AND time>=? AND time<? ORDER BY time',
@@ -182,11 +186,14 @@ def report(db, history, now, ohme_evidence=None):
             expected = 0 if credit_only else (hi-lo)//1800
             solar_known = sum(r['solarKnown'] for r in rows)
             reward_lines=rewards.get(day.isoformat(),[])
-            reward=sum(value for _,value,_ in reward_lines)
-            pack=sum(value for kind,value,_ in reward_lines if kind=='charge-pack')
-            points=sum(value for kind,value,_ in reward_lines if kind=='octopoints')
-            pending=sum(value for _,value,unissued in reward_lines if unissued)
-            available=bool(rows or export_values or reward_lines)
+            issued_lines=[(kind,value) for kind,value,unissued in reward_lines if not unissued]
+            pending_lines=[(kind,value) for kind,value,unissued in reward_lines if unissued]
+            reward=sum(value for _,value in issued_lines)
+            pack=sum(value for kind,value in issued_lines if kind=='charge-pack')
+            points=sum(value for kind,value in issued_lines if kind=='octopoints')
+            pending_pack=sum(value for kind,value in pending_lines if kind=='charge-pack')
+            pending_points=sum(value for kind,value in pending_lines if kind=='octopoints')
+            available=bool(rows or export_values or issued_lines)
             totals={k:sum(r[k] for r in rows) if available else None for k in FIELDS}
             if available:
                 totals['exportGbp']=sum(export_values)
@@ -196,7 +203,10 @@ def report(db, history, now, ohme_evidence=None):
             days.append(dict(day=day.isoformat(),expectedIntervals=expected,matchedIntervals=len(rows),
                              exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
                              meterExportIntervals=export_count,supplierIntervals=estimate_count,
-                             rewardCount=len(reward_lines),chargePackRewardGbp=pack,octopointsCreditGbp=points,pendingCreditGbp=pending,creditOnly=credit_only,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
+                             rewardCount=len(issued_lines),chargePackRewardGbp=pack,octopointsCreditGbp=points,
+                             pendingCreditCount=len(pending_lines),pendingChargePackGbp=pending_pack,
+                             pendingOctopointsGbp=pending_points,pendingCreditGbp=pending_pack+pending_points,
+                             creditOnly=credit_only,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
                              solarKnownIntervals=solar_known,evBilledIntervals=sum(r['evBilled'] for r in rows),
                              evObservedIntervals=sum(r['evObserved'] for r in rows),
                              regularCheapIntervals=sum(r['regularCheap'] for r in rows),
