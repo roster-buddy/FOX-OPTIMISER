@@ -115,6 +115,8 @@ class Tests(unittest.TestCase):
                     self.assertIsNone(history['batteryDemo']['lifetime']['netGbp'])
                     self.assertIsNone(history['batteryDemo']['verifiedSavingsGbp'])
                     self.assertNotIn('foxcloudSampleDays',history)
+                    self.assertEqual(history['householdLearning']['eligibleIntervals'],0)
+                    self.assertIsNone(history['householdLearning']['forecast'])
                 with urlopen(Request(origin+'/api/live', headers=headers)) as response:
                     body = response.read()
                     self.assertFalse(json.loads(body)['connected'])

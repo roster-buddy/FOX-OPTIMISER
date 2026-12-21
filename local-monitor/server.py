@@ -17,6 +17,7 @@ import foxcloud_report
 import foxcloud_sample_report
 import battery_demo
 import investment_recovery
+import household_learning
 from tariff_policy import observed_charging_slots
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -134,6 +135,7 @@ class Monitor:
         self.lock = threading.Lock()
         self.diagnostic_lock = threading.Lock()
         self.diagnostics = None
+        self.household_learning = None
         self.diagnostics_time = 0
         self.latest = {'connected': False, 'fetched_at': None, 'readings': {}, 'error': 'Starting'}
         with sqlite3.connect(data / 'readings.sqlite3') as db:
@@ -153,6 +155,7 @@ class Monitor:
                 history['investmentRecovery']=investment_recovery.report(db,history,now,ohme_evidence)
                 if self.diagnostics is None or now-self.diagnostics_time>=300:
                     self.diagnostics=energy_estimates.overview(db,now-7*86400)
+                    self.household_learning=household_learning.report(db,history,now,ohme_evidence)
                     self.diagnostics_time=now
         history['finance']=financial_adapter.report(history,now)
         history['foxcloud']=foxcloud_report.report(history,now)
@@ -160,6 +163,7 @@ class Monitor:
         # Only daily aggregate diagnostics leave the local database.
         history.pop('foxcloudSampleDays',None)
         history['counterDiagnostics']=self.diagnostics
+        history['householdLearning']=self.household_learning
         return history
 
     def poll(self):

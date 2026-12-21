@@ -414,3 +414,24 @@ simulation is unchanged. A plugged-in test is needed to establish actual
 mode values and dated eligibility; no time-only schedule is converted
 to an actual Octopus tariff. No device command, settings change or
 VPP override is implemented.
+
+
+### Historical household consumption learning (Planning)
+
+The local dashboard describes the last 42 completed UK calendar days in 48
+clock-time bins, separately for weekdays and weekends. It integrates covered
+Fox load/charge/discharge/external-meter samples and requires aligned Octopus
+import/export and supplier categories that reconcile with import. Third-party
+AC solar is represented by the signed external meter; missing or inconsistent
+solar and energy balances are excluded. No unsupported native PV zero is
+substituted. Positive EV-billed import or observed Ohme charging excludes the
+whole interval. Zero EV-billed import alone is provisional, not evidence that
+battery-to-EV energy is impossible. Sustained fresh unplugged/near-zero Ohme
+observations are counted separately. Median kWh per slot needs at least five
+weekday or three weekend observations. Missing bins are not filled; UK clock
+change days are excluded to avoid duplicate clock slots.
+
+The profile is descriptive, read-only, cached for five minutes alongside
+diagnostics, and contains counts rather than raw snapshots. It neither
+forecasts demand nor operates any hardware. Financial recovery calculations
+are unchanged. Forecasts require later validation.

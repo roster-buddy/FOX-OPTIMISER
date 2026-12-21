@@ -25,7 +25,7 @@ function setup(){
  main.prepend(intro);main.prepend(nav);
  function category(panel){
   if(['foxDailyCosts','v4Calendar','foxBatteryPayback'].includes(panel.id))return 'actual';
-  if(panel.matches('.hero,.metrics')||panel.querySelector('#priceChart,#schedule')||['foxSolarAwareV08Panel','foxDayTimeline','foxStressPanel'].includes(panel.id))return 'planning';
+  if(panel.matches('.hero,.metrics')||panel.querySelector('#priceChart,#schedule')||['foxHouseholdLearning','foxSolarAwareV08Panel','foxDayTimeline','foxStressPanel'].includes(panel.id))return 'planning';
   if(panel.querySelector('#settings,#sampleBtn')||['solarV3Panel','foxChargingV06','foxChargeScenarioPanel','foxSessionsV3','exportPowerExplanation','foxSetupGuide'].includes(panel.id))return 'settings';
   return 'tools';
  }
@@ -119,6 +119,8 @@ function setup(){
  if(calendar)daily.after(calendar);
  const payback=document.getElementById('foxBatteryPayback');
  if(payback){payback.classList.add('panel');(calendar||daily).after(payback);}
+ const learning=document.getElementById('foxHouseholdLearning');
+ if(learning)(payback||calendar||daily).after(learning);
  const monitor=document.getElementById('foxLocalMonitorDetails');
  if(monitor)(payback||calendar||daily).after(monitor);
  if(actual)(monitor||payback||calendar||daily).after(actual);
