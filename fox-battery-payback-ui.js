@@ -16,24 +16,24 @@ function setup(){
  if(!actual||doc.getElementById('foxBatteryPayback'))return;
  const box=doc.createElement('section');box.id='foxBatteryPayback';box.className='fox-payback';
  box.innerHTML=[
- '<div class="fox-payback-title"><div><span class="fox-payback-eyebrow">INVESTMENT TRACKER</span>',
- '<h3>Recover your £4,800 investment</h3></div><strong class="fox-payback-target">Target £4,800</strong></div>',
- '<p class="note">Combined solar and battery return: battery household cost avoided at applicable tariff + all priced actual export earnings + recorded Charge Pack rewards − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
+ '<div class="fox-payback-title"><h3>Battery investment recovery</h3><strong class="fox-payback-target">Target £4,800</strong></div>',
+ '<div class="fox-payback-headline"><div><small>Estimated total recovered</small><strong id="foxPaybackSaved">Awaiting readings</strong></div>',
+ '<div><small>Still to recover (estimated)</small><strong id="foxPaybackRemaining">£4,800.00</strong></div></div>',
+ '<div class="fox-payback-track" role="progressbar" aria-label="Estimated combined investment recovery" aria-valuemin="0" aria-valuemax="4800" aria-valuenow="0" aria-valuetext="Awaiting readings"><div id="foxPaybackFill"></div></div>',
+ '<p id="foxPaybackStatus" class="note" aria-live="polite">Awaiting matched historical readings.</p>',
+ '<div class="fox-payback-forecast"><small>Expected break-even date</small><strong id="foxPaybackDate">Learning…</strong></div>',
+ '<details class="foxDisclosure"><summary>Recovery breakdown &amp; calculation</summary>',
  '<div class="fox-payback-stats">',
- ' <div><small>Estimated recovery · latest completed day</small><strong id="foxPaybackToday">—</strong></div>',
+ ' <div><small>Estimated recovery · latest recorded day</small><strong id="foxPaybackToday">—</strong></div>',
  ' <div><small>Estimated recovery · current month</small><strong id="foxPaybackMonth">—</strong></div>',
- ' <div><small>Estimated total recovery</small><strong id="foxPaybackSaved">—</strong></div>',
  ' <div><small>Battery household avoided cost · cumulative</small><strong id="foxPaybackHouse">—</strong></div>',
  ' <div><small>Export earnings · cumulative</small><strong id="foxPaybackExport">—</strong></div>',
  ' <div><small>Recorded Charge Pack rewards · cumulative</small><strong id="foxPaybackRewards">—</strong></div>',
  ' <div><small>Grid battery charging cost · cumulative</small><strong id="foxPaybackCharge">—</strong></div>',
- ' <div><small>Still to recover (estimated)</small><strong id="foxPaybackRemaining">£4,800.00</strong></div>',
- ' <div><small>Expected break-even date</small><strong id="foxPaybackDate">Learning…</strong></div>',
  '</div>',
- '<div class="fox-payback-track" role="progressbar" aria-label="Estimated combined investment recovery" aria-valuemin="0" aria-valuemax="4800" aria-valuenow="0" aria-valuetext="Awaiting readings"><div id="foxPaybackFill"></div></div>',
- '<p id="foxPaybackStatus" class="note" aria-live="polite">Awaiting matched historical readings.</p>',
+ '<p class="note">Combined return = battery household cost avoided + all priced actual export earnings + recorded Charge Pack rewards − estimated grid battery charging costs. This is not the electricity bill or a verified battery-only return.</p>',
  '<p id="foxPaybackSeasonStatus" class="note">Break-even learning will resume after coverage and estimate accuracy are validated.</p>',
- '<p class="note">Partial data may omit battery costs or benefits; priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Recorded Charge Pack rewards count once on their posting dates; no future rewards are assumed. Actual bills remain separate.</p>'
+ '<p class="note">Partial data may omit battery costs or benefits; priced export receipts are included independently. Household avoided cost uses the dated low rate only 23:30–05:30 or an active Ohme Smart charging half-hour, otherwise the dated peak rate (including Max Charge). Unconfirmed historical peak assumptions are marked. Direct solar household savings are separate. No physical EV exclusion or conversion efficiency has been verified; EV-billed or positively observed Ohme charging intervals receive no household credit. Standing charges are excluded. Recorded Charge Pack rewards count once on their posting dates; no future rewards are assumed. Actual bills remain separate.</p></details>'
  ].join('');
  const heading=actual.querySelector('h2');
  if(heading)heading.after(box);else actual.prepend(box);
@@ -57,7 +57,7 @@ function setup(){
   progress.setAttribute('aria-valuetext',rows.length?pct.toFixed(1)+'% estimated recovered':'Awaiting readings');
   get('foxPaybackDate').textContent='Learning…';
   get('foxPaybackStatus').textContent=rows.length?
-   rows.length+' dates with recovery estimates, metered exports or recorded rewards · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Same records as the investment calendar. Forecast paused pending validation.':
+   rows.length+' recorded dates · '+rows.filter(r=>r.complete).length+' fully matched dates; missing intervals excluded. Forecast paused pending validation.':
    'Awaiting battery estimates, priced meter exports or recorded rewards. No forecast yet.';
  }
  doc.addEventListener('fox:investment-recovery-updated',render);

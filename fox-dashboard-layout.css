@@ -252,3 +252,22 @@ button{min-height:44px}button:disabled{opacity:.45;cursor:default}input,select{f
 #foxSetupGuide .fox-setup-item strong,#foxSetupGuide .fox-setup-item small{display:block}
 #foxSetupGuide .fox-setup-item small{color:#b5c7dd;line-height:1.6;margin-top:4px}
 #foxSetupGuideStatus{font-weight:650}
+
+/* Financial home: three sections, all detailed source reports remain in Advanced. */
+#foxDailyCosts h2 {font-size:22px;margin:0}
+.fox-daily-cost-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.fox-daily-cost-tile{min-width:0;padding:14px;background:#182940;border:1px solid #354c67;border-radius:11px}
+.fox-daily-cost-tile small,.fox-daily-cost-tile span{display:block;color:#b6c8de;font-size:12px;line-height:1.4}
+.fox-daily-cost-tile strong{display:block;font-size:clamp(17px,2.4vw,25px);line-height:1.25;margin:8px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fox-daily-cost-tile:last-child{background:#173630;border-color:#36715f}
+#foxBatteryPayback.panel{border-color:#3d826a!important}
+#foxBatteryPayback .fox-payback-headline{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0 0}
+#foxBatteryPayback .fox-payback-headline small,#foxBatteryPayback .fox-payback-forecast small{display:block;font-size:13px;color:#b5ddcc;margin-bottom:7px}
+#foxBatteryPayback .fox-payback-headline strong{display:block;font-size:clamp(21px,4vw,35px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.2}
+#foxPaybackSaved{color:#a4f3ce}
+#foxBatteryPayback .fox-payback-forecast{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid #386758}
+#foxBatteryPayback .fox-payback-forecast small{margin:0}
+#foxBatteryPayback .foxDisclosure{background:#14332e;border-color:#386758;margin:10px 0 0}
+#foxLocalMonitorDetails{overflow-wrap:anywhere}
+#foxLocalMonitorDetails [data-finance]{overflow-x:auto}
+@media(max-width:700px){.fox-daily-cost-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fox-daily-cost-tile{padding:11px}#foxBatteryPayback .fox-payback-headline strong{font-size:clamp(19px,5.5vw,29px)}}
