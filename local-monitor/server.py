@@ -18,6 +18,7 @@ import foxcloud_sample_report
 import battery_demo
 import investment_recovery
 import household_learning
+import octopus_sessions
 from tariff_policy import observed_charging_slots
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -103,6 +104,7 @@ def normalize(states):
                                       last_reported=schedule.get('last_reported'),
                                       status='available' if slots is not None else 'unavailable',
                                       quality='reported_times_without_dates')
+    readings["_octopusSessions"] = octopus_sessions.normalize(states)
     return readings
 
 
@@ -141,6 +143,7 @@ class Monitor:
         with sqlite3.connect(data / 'readings.sqlite3') as db:
             db.execute('CREATE TABLE IF NOT EXISTS snapshots (time REAL PRIMARY KEY, payload TEXT NOT NULL)')
             accounting.initialize(db)
+            octopus_sessions.initialize(db)
 
     def financial_history(self):
         # Avoid repeatedly scanning thousands of historical JSON snapshots when
@@ -179,7 +182,8 @@ class Monitor:
 
     def poll_once(self):
         try:
-            readings = fetch_states(self.config)
+            readings = dict(fetch_states(self.config))
+            sessions = readings.pop('_octopusSessions',octopus_sessions.normalize([]))
             now = time.time()
             live = {key: {k:v for k,v in reading.items() if k != 'accounting'} for key,reading in readings.items()}
             result = dict(connected=True, fetched_at=now, readings=live, error=None)
@@ -187,6 +191,9 @@ class Monitor:
                 db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
                 db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
                 accounting.save(db, readings, now)
+                # Store these separately, not in every minute's telemetry or
+                # in the financial credit ledger.
+                result['octopusSessions']=octopus_sessions.retain(db,sessions,now)
             with self.lock:
                 self.latest = result
         except Exception as exc:
