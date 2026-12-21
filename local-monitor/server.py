@@ -19,6 +19,7 @@ import battery_demo
 import investment_recovery
 import household_learning
 import octopus_sessions
+import smart_window
 from tariff_policy import observed_charging_slots
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -194,6 +195,7 @@ class Monitor:
                 # Store these separately, not in every minute's telemetry or
                 # in the financial credit ledger.
                 result['octopusSessions']=octopus_sessions.retain(db,sessions,now)
+                result['smartChargeWindow']=smart_window.report(db,now)
             with self.lock:
                 self.latest = result
         except Exception as exc:

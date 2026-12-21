@@ -106,3 +106,69 @@ slot=adapter.apply({...base,utc:'2026-10-27T00:00:00Z'},{
 assert.equal(slot.cheap,true);
 assert.equal(scheduler.replay(c,[slot]).steps[0].chargeGrid,0);
 console.log('LIVE SMART ADVICE PASS: eligibility separate, household grid hold, bounded top-up and unknown-headroom guard');
+
+// Observed partial smart charge persists through the current half-hour only.
+const latch={start:now/1000,end:now/1000+1800,observedSmart:true,observedMax:false,candidate:true,smartSeconds:120,unclassifiedSeconds:80000,supplierVerified:false};
+const later=now+20*60000;
+const stopped=live('unplugged',0,'smart_charge');
+stopped.fetched_at=later/1000;
+for(const key of ['ev_status','ev_power'])stopped.readings[key].last_reported=new Date(later).toISOString();
+stopped.smartChargeWindow=latch;
+advice=adapter.liveAdvice(stopped,later);
+assert.equal(advice.windowHold,true);
+assert.equal(advice.baseHold,false);
+assert.equal(advice.hold,true);
+assert.equal(advice.extraCheapVerified,false);
+assert.match(advice.detail,/12:30 UK/);
+slot=adapter.apply(base,{...cfg,smartWindows:[],evSchedule:[],liveEvGuard:advice.baseHold,liveWindow:advice.window});
+assert.equal(slot.cheap,false);
+assert.equal(slot.allowExport,false);
+assert.equal(slot.gridHeadroomKWh,0);
+assert.equal(scheduler.replay(c,[slot],[3],[3]).steps[0].batteryHome,0);
+const nextSlot={...base,utc:end};
+assert.equal(adapter.apply(nextSlot,{...cfg,smartWindows:[],evSchedule:[],liveEvGuard:false,liveWindow:advice.window}).hold,false);
+const boundary=now+1800000;
+stopped.fetched_at=boundary/1000;
+for(const key of ['ev_status','ev_power'])stopped.readings[key].last_reported=new Date(boundary).toISOString();
+assert.equal(adapter.liveGuard(stopped,boundary).hold,false);
+stopped.readings.ev_status.status='unknown';
+assert.equal(adapter.liveGuard(stopped,boundary).hold,true);
+observed.smartChargeWindow={...latch,candidate:false,smartSeconds:21600};
+assert.match(adapter.liveAdvice(observed,now).detail,/limit reached/);
+observed.readings.ev_charge_slots.value='25:14-25:30';
+assert.equal(adapter.liveAdvice(observed,now).schedule,null);
+observed.readings.ev_charge_slots.value='15:30-16:00';
+assert.equal(adapter.liveAdvice(observed,now).schedule,'15:30-16:00');
+console.log('HALF-HOUR LATCH PASS: partial charge, expiry, unverified eligibility, stale and revised schedules');
+
+// The EV allowance never consumes or cancels the household's regular window.
+// Check the four UK-time boundaries in GMT and BST, with exhausted EV allowance.
+for(const [utc,cheap] of [
+ ['2026-12-21T23:00:00Z',false],['2026-12-21T23:30:00Z',true],
+ ['2026-12-22T05:00:00Z',true],['2026-12-22T05:30:00Z',false],
+ ['2026-07-21T22:00:00Z',false],['2026-07-21T22:30:00Z',true],
+ ['2026-07-22T04:00:00Z',true],['2026-07-22T04:30:00Z',false]
+]){
+ const t=Date.parse(utc);
+ const w={...latch,start:t/1000,end:t/1000+1800,candidate:false,smartSeconds:21600};
+ const out=adapter.apply({...base,utc},{...cfg,smartWindows:[],evSchedule:[],liveWindow:w});
+ assert.equal(out.cheap,cheap);
+ assert.equal(out.importP,cheap?cfg.cheapP:cfg.peakP);
+ const data={connected:true,fetched_at:t/1000,smartChargeWindow:w,readings:{}};
+ const a=adapter.liveAdvice(data,t);
+ assert.equal(a.regularCheap,cheap);
+ assert.match(a.allowance,/EV only/);
+ if(cheap){
+  assert.match(a.detail,/regardless of the EV allowance/);
+  assert.doesNotMatch(a.detail,/candidate withheld/);
+ }
+}
+// After six hours of daytime EV charging, a known unplugged car does not
+// prevent ordinary cheap household/battery charging later that night.
+slot=adapter.apply({...base,utc:'2026-12-21T23:30:00Z'},{
+ ...cfg,smartWindows:[],evSchedule:[],liveEvGuard:false
+});
+assert.equal(slot.cheap,true);
+assert.ok(slot.gridHeadroomKWh>0);
+assert.ok(scheduler.replay(c,[slot],[0],[1]).steps[0].chargeGrid>0);
+console.log('EV ALLOWANCE INDEPENDENCE PASS: winter/summer boundaries and overnight battery top-up');

@@ -139,8 +139,7 @@
   var ohmeAvailable = false;
   window.FoxLocalEvState={data:null};
   var previousGuard=null;
-  function renderSmartAdvice(data){
-    const advice=window.FoxChargeAdapter?.liveAdvice?.(data);
+  function renderSmartAdvice(advice){
     const anchor=document.getElementById('priceStatus');
     if(!anchor||!advice)return;
     let panel=document.getElementById('foxLiveSmartCharge');
@@ -154,7 +153,9 @@
     }
     const lines=[advice.title,advice.detail,advice.recommendation,
       advice.schedule?'Ohme reported schedule (UK clock times, dates unverified): '+advice.schedule:
-        'Ohme schedule unavailable or stale.'];
+        'Ohme schedule unavailable or stale.',
+      'Future smart slots are conditional only; revised Ohme schedules replace the previous plan. No tariff or battery commands are inferred from a schedule alone.',
+      advice.allowance].filter(Boolean);
     const signature=lines.join('\n');
     if(panel.dataset.signature===signature)return;
     panel.dataset.signature=signature;
@@ -166,10 +167,10 @@
   }
   function updateEvGuard(data){
     window.FoxLocalEvState.data=data;
-    renderSmartAdvice(data);
-    const guard=window.FoxChargeAdapter?.liveGuard?.(data);
+    const guard=window.FoxChargeAdapter?.liveAdvice?.(data);
+    renderSmartAdvice(guard);
     if(!guard)return;
-    const key=guard.hold+':'+guard.mode;
+    const key=JSON.stringify([guard.hold,guard.baseHold,guard.mode,guard.activeSmart,guard.windowHold,guard.window?.start,guard.window?.candidate,guard.schedule]);
     if(key!==previousGuard){
       previousGuard=key;
       window.foxReplanChargingV430?.();

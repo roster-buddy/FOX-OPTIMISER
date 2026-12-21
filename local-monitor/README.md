@@ -404,16 +404,29 @@ are not verified. No verified payback forecast.
 
 ### Ohme live simulation guard
 
-The existing Home Assistant read-only snapshot now includes charger
-status and charge mode. Unavailable states are not guessed. The local
-planner holds battery discharge and forced export in simulation unless
-fresh Ohme readings show unplugged and near-zero charging power.
-A connected/charging car or stale/missing readings hold the entire
-simulated plan until information is refreshed. The standalone public
-simulation is unchanged. A plugged-in test is needed to establish actual
-mode values and dated eligibility; no time-only schedule is converted
-to an actual Octopus tariff. No device command, settings change or
-VPP override is implemented.
+The read-only monitor samples Ohme status, charge mode and power every
+60 seconds. The dashboard refreshes local readings every 30 seconds. An
+observed Smart Charge with fresh status and power timestamps latches
+the current dated half-hour until its end, even if the car stops or is
+unplugged. This is a protective simulation hold, not proof of a cheap
+supplier tariff. A reported Max Charge or six hours of sampled smart
+charging prevents the candidate low-rate label. Sampled charging seconds
+over the preceding 24 hours are reported separately from unclassified
+time; missing observations are never filled or taken as idle. This
+cannot establish the actual supplier allowance.
+
+Time-only Ohme schedules are displayed as conditional, replaced on
+refresh, and never converted into dated supplier dispatches. The
+planner is recalculated when the guard or schedule changes, including
+when the schedule becomes stale. Fresh unplugged/zero-power evidence
+permits normal planning except in the protected half-hour; otherwise
+the simulation conservatively holds the battery and blocks forced
+export and grid top-up while EV timing or headroom is unknown. A
+supplier-confirmed simulated cheap slot can use mains for household
+demand and top up within safe headroom. No financial records are
+changed by these observations. The standalone public simulation is
+unchanged. No device command, settings change or VPP override is
+implemented.
 
 
 ### Historical household consumption learning (Planning)
@@ -499,3 +512,8 @@ are retained in a separate account-scoped local SQLite table; expired offers
 are omitted. Supplier observations do not alter manual selections, logged
 electricity prices, financial credits or optimisation forecasts. No service
 calls, token spending, opt-ins or inverter commands are sent.
+
+The six-hour sampled allowance tracks EV Smart Charge duration only, including
+overnight EV charging. It never reduces the household/home battery's regular
+23:30–05:30 UK cheap-rate window, even if the EV used six hours in daytime.
+Cheap tariff eligibility is separate from safe physical charging headroom.
