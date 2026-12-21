@@ -54,7 +54,8 @@ const demoSummary={days:1,matchedDays:1,completeDays:0,expectedIntervals:48,matc
 data.batteryDemo={lifetime:demoSummary,months:[{month:'2026-12',...demoSummary}],
  days:[{day:day.day,...demoSummary}],assumptions:['Fixture conditional assumption'],forecastReason:'No forecast from this conditional partial-interval demonstration.'};
 let rootCreated=false;
-const document={body:node(),readyState:'complete',querySelectorAll:()=>[],getElementById:()=>null,
+const main=node('main');
+const document={body:node(),querySelector:s=>s==='main'?main:null,readyState:'complete',querySelectorAll:()=>[],getElementById:()=>null,
  createElement:tag=>tag==='section'&&!rootCreated?(rootCreated=true,panel):node(tag),addEventListener(){},dispatchEvent(){}};
 const window={};
 const requests=[];
@@ -64,6 +65,7 @@ const all=e=>[e.textContent,...e.children.flatMap(all)].join(' ');
 (async()=>{
  vm.runInNewContext(fs.readFileSync('monitor-ui.js','utf8'),ctx);
  await new Promise(resolve=>setImmediate(resolve));
+ assert(main.children.includes(panel));assert.equal(panel.id,'foxLocalMonitorDetails');assert.equal(window.FoxDailyDashboardData.finance,data.finance);
  const finance=slots['[data-finance]'];
  assert.match(all(finance),/£0\.33/);
  assert.match(all(finance),/48\/48 priced/);

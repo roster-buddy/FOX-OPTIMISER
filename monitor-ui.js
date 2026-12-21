@@ -2,9 +2,11 @@
 (function () {
   'use strict';
   var panel = document.createElement('section');
-  panel.style.cssText = 'max-width:1074px;margin:16px auto;padding:20px;background:#122234;color:#edf5ff;border:1px solid #37506a;border-radius:14px;font:16px system-ui';
+  panel.id='foxLocalMonitorDetails';panel.className='panel';
   panel.innerHTML = '<h2>HomeClaw measured readings</h2><p data-status>Connecting…</p><div data-readings></div><p>Monitoring only · Octopus retains battery control. Cloud readings can lag. Battery settings cannot be changed here.</p><h3>Recorded Octopus costs and earnings</h3><p data-history-status>Loading dated meter records…</p><div data-history></div><div data-finance></div><details><summary>Fox and Ohme counter diagnostics</summary><div data-counters></div></details>';
-  document.body.prepend(panel);
+  var main=document.querySelector('main');
+  if(main){panel.hidden=true;main.append(panel);}
+  else document.body.append(panel);
   var labels = {solar:'Solar power',load:'Site load (EV scope not yet verified)',soc:'Battery charge',charge:'Battery charging',discharge:'Battery discharging',import:'Grid import',export:'Grid export',import_rate:'Current import rate',export_rate:'Current export rate',ev_power:'Ohme EV charging power',ev_energy_estimated:'Ohme estimated EV energy (cumulative since helper setup, not today’s total)'};
   labels.battery_residual_energy = 'Reported battery residual energy (not validated for loss accounting)';
   labels.battery_throughput = 'Inverter battery throughput counter';
@@ -61,7 +63,7 @@
       var name=tile.querySelector('small'),value=tile.querySelector('strong'),note=tile.querySelector('span');
       if(!name||!value||!note) return;
       if(name.textContent==='Recorded readings') {value.textContent=historyCounts.complete+' complete accounting days';note.textContent=historyCounts.periods+' Octopus reporting periods saved';}
-      if(name.textContent==='Home Assistant') {value.textContent='Local monitor configured';note.textContent='Connection status shown above';}
+      if(name.textContent==='Home Assistant') {value.textContent='Local monitor configured';note.textContent='Connection status in Advanced';}
       if(name.textContent==='Fox ESS EVO10') {value.textContent='Live snapshots';note.textContent='Battery savings history still unverified';}
       if(name.textContent==='Octopus / Ohme') {value.textContent='Octopus meter history';note.textContent=ohmeAvailable?'Ohme power connected; EV energy estimated':'Ohme readings unavailable';}
     });
@@ -306,6 +308,8 @@
       document.dispatchEvent(new CustomEvent('fox:local-accounting-updated'));
       historyCounts={complete:complete,periods:data.providerDays.length};connectionSummary();
       renderFinance(data);
+      window.FoxDailyDashboardData={finance:data.finance,stale:false};
+      document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       var status = panel.querySelector('[data-history-status]');
       status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Investment calendar estimates are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes known Charge Pack rewards in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
@@ -334,6 +338,8 @@
         });
       }
     } catch(_error) {
+      window.FoxDailyDashboardData={...window.FoxDailyDashboardData,stale:true};
+      document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       panel.querySelector('[data-history-status]').textContent='Dated history unavailable or refresh failed. Previously displayed results may be stale; live readings alone cannot calculate battery savings.';
     }
   }

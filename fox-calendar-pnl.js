@@ -93,7 +93,7 @@ function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
  calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Daily recovery = household battery energy at dated tariff (cheap 23:30–05:30 or confirmed active Ohme Smart charging; otherwise peak), plus all priced Octopus export earnings and recorded Charge Pack rewards, less estimated battery grid charging costs. Direct solar-to-house is separate. EV charging and standing charges are excluded. Accounting days end at 23:30 UK time; rewards use their posting date. Actual electricity bills remain separate.';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Select a date to view estimated investment recovery or record Octopus sessions. Electricity bills are separate. Accounting days end at 23:30 UK time';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);

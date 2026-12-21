@@ -99,7 +99,9 @@ function init(){
  const recoveryTitle=element('h4','','Investment recovery · awaiting readings');
  const recoveryDetail=element('p','note','Awaiting matched data.');
  card.append(recoveryTitle,recoveryDetail);
- card.append(element('h4','','Actual electricity bill (separate)'));
+ const verified=element('details','foxDisclosure');
+ verified.append(element('summary','','Verified electricity bill, source details & CSV'));
+ verified.append(element('h4','','Actual electricity bill (separate)'));
  const figures=element('div','fox-daily-figures');
  const metric=(name)=>{
   const item=element('div','fox-daily-figure');
@@ -108,7 +110,7 @@ function init(){
   return value;
  };
  const exported=metric('Export earned'),imported=metric('Grid import cost'),net=metric('Net grid cash (export − import)');
- card.append(figures);
+ verified.append(figures);
  const bonus=element('div','fox-daily-figures fox-house-extras');
  const benefitMetric=name=>{
   const item=element('div','fox-daily-figure');item.append(element('span','',name));
@@ -117,9 +119,9 @@ function init(){
  const houseSaved=benefitMetric('Strict verified household bill saving');
  const forceEarned=benefitMetric('Forced battery export earned · gross');
  const solarGain=benefitMetric('Extra solar-to-battery grid export gain vs direct export');
- card.append(bonus);
+ verified.append(bonus);
  const benefitNote=element('p','note','Awaiting verified household and forced-export readings.');
- card.append(benefitNote);
+ verified.append(benefitNote);
  const reason=element('p','fox-daily-reason','Awaiting recorded readings.');
  const sessions=element('p','fox-daily-sessions','No sessions selected.');
  const download=element('button','secondary','Export this day’s CSV');
@@ -132,7 +134,8 @@ function init(){
   doc.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  });
- card.append(reason,sessions,download);
+ verified.append(reason,download);
+ card.append(sessions,verified);
  const toolbar=host.querySelector('.fox-session-day-toolbar');
  if(toolbar)toolbar.after(card);else host.prepend(card);
  refs={card,title,imported,exported,net,houseSaved,forceEarned,solarGain,benefitNote,reason,sessions,download,recoveryTitle,recoveryDetail};
