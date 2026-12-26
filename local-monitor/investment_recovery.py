@@ -156,6 +156,10 @@ def early_daily_scenario(history, first_sample, today, rates):
     stop = min(today, finance.london_date(first_sample))
     if stop <= finance.INSTALLATION:
         return None
+    streams = history.get('streams', {})
+    imports = finance.index(streams.get('gridImport', []))
+    exports = finance.index(streams.get('gridExport', []))
+    supplier = finance.index(history.get('supplierEstimates', []))
     daily = {}
     for row in history.get('foxcloudDaily', []):
         daily.setdefault(row['day'], {})[row['metric']] = row['kwh']
@@ -163,30 +167,56 @@ def early_daily_scenario(history, first_sample, today, rates):
     day = finance.INSTALLATION
     while day < stop:
         key = day.isoformat()
+        start = finance.civil_start(day)
         day += timedelta(days=1)
         data = daily.get(key, {})
-        values = [data.get(k) for k in ('charge', 'discharge', 'export')]
+        values = [data.get(k) for k in ('charge', 'discharge')]
         row = dict(day=key, scenarioGbp=None)
         rows.append(row)
         if any(v is None or not math.isfinite(v) or v < 0 for v in values):
             row['reason'] = 'missing_or_invalid_energy'
             continue
-        charge, discharge, export = values
+        end = finance.civil_start(day)
+        slots = range(start, end, 1800)
+        def measured(index, t):
+            item = index.get(t)
+            return (item and item.get('measured') and item['start'] == t * 1000
+                    and item['end'] == (t + 1800) * 1000 and item['value'] is not None
+                    and math.isfinite(item['value']) and item['value'] >= 0)
+
+        if not all(measured(imports, t) and measured(exports, t) for t in slots):
+            row['reason'] = 'incomplete_meter_day'
+            continue
+        export = sum(exports[t]['value'] for t in slots)
+        row.update(meterImportKwh=sum(imports[t]['value'] for t in slots),
+                   meterExportKwh=export)
+        if not all(t in supplier and supplier[t]['start'] == t * 1000
+                   and supplier[t]['end'] == (t + 1800) * 1000
+                   and reconciled_import(imports[t], supplier[t]) is not None for t in slots):
+            row['reason'] = 'missing_or_mismatched_supplier_split'
+            continue
+        bands = finance.supplier_range(supplier, start, end)
+        charge, discharge = values
         site = max(0, discharge - export)
-        row.update(chargeKwh=charge, dischargeKwh=discharge, siteKwh=site)
+        grid = min(charge, bands['homeKwh'])
+        cheap = min(grid, bands['homeLowKwh'])
+        standard = grid - cheap
+        row.update(chargeKwh=charge, dischargeKwh=discharge, siteKwh=site,
+                   gridChargeKwh=grid, supplierEvKwh=bands['evKwh'],
+                   supplierHomeGbp=bands['homeGbp'], supplierEvGbp=bands['evGbp'])
         low, peak = rates.get((key, 'Low')), rates.get((key, 'Standard'))
-        if ((charge and (low is None or not math.isfinite(low))) or
-                (site and (peak is None or not math.isfinite(peak)))):
+        if ((cheap and (low is None or not math.isfinite(low))) or
+                ((site or standard) and (peak is None or not math.isfinite(peak)))):
             row['reason'] = 'missing_dated_home_rate'
             continue
-        cost = charge * low if charge else 0
+        cost = (cheap * low if cheap else 0) + (standard * peak if standard else 0)
         benefit = site * peak if site else 0
         row.update(chargeCostGbp=cost, assumedHouseBenefitGbp=benefit,
                    scenarioGbp=benefit - cost)
     priced = [r for r in rows if r['scenarioGbp'] is not None]
     return dict(days=rows, pricedDays=len(priced), expectedDays=len(rows),
                 pricedSubtotalGbp=sum(r['scenarioGbp'] for r in priced) if priced else None,
-                assumptions='London calendar days before Fox sample coverage. Assume all charging at dated Home Low, export from battery first, remaining discharge at Home Standard. EV use cannot be separated. Excludes export earnings and credits. Never included in recorded recovery.')
+                assumptions='London calendar days before Fox sample coverage. Assume grid charging up to supplier Home import, Low first then Standard. Allocate measured Octopus export to battery first. Value remaining discharge at Standard. EV discharge cannot be separated. Excludes export earnings and credits. Never included in recorded recovery.')
 
 
 def report(db, history, now, ohme_evidence=None):
