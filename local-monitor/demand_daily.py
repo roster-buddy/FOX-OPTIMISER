@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import accounting
+import overnight_target
 import household_learning as learning
 from solar_report import UK, DAY, slots
 
@@ -46,6 +47,7 @@ def save(db, store, solar, now, absence_path=Path('/data/household_absences.json
     history = learning.report(db, accounting.read(db), now.timestamp(),
                               confirmed_absences=learning.load_absences(absence_path))
     result = forecast(history, solar)
+    result['batterySimulation'] = overnight_target.scenarios(result, solar)
     result['solarIssued'] = solar['issued']
     result['issued'] = now.isoformat()
     with store:
@@ -61,4 +63,11 @@ def save(db, store, solar, now, absence_path=Path('/data/household_absences.json
                   *[round(result[k],3) for k in ('loadKwh','shortfallKwh','surplusKwh')])
         else:
             print('Covered slots only kWh',result['coveredLoadKwh'])
+    print('Simulation only | 10 kWh | assumed 95% each way | no EV, export or extra cheap slots')
+    for name, plan in result['batterySimulation'].items():
+        if plan['status'] == 'modelled':
+            print(name, 'solar | target 05:30 / SOC 19:00 / SOC 23:30 (%)',
+                  plan['target0530Pct'], plan['soc1900Pct'], plan['soc2330Pct'])
+        else:
+            print(name, plan['status'])
     return result
