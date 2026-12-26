@@ -102,3 +102,32 @@ class DynamicTests(unittest.TestCase):
         self.assertAlmostEqual(dynamic['exportKwh'],5.5*.95)
         self.assertGreaterEqual(dynamic['at19Kwh'],2)
         self.assertAlmostEqual(dynamic['closingKwh'],.5)
+
+    def test_unplugged_last_report_and_stale_charge_zero(self):
+        def reading(value, age, unit='kW'):
+            return dict(status='available',value=value,unit=unit,
+                        last_reported=datetime.fromtimestamp(self.ts-age,d.UK).isoformat())
+        self.r.update(ev_status=reading('unplugged',29539,None),ev_power=reading(0,29539),
+                      ev_charge_mode=dict(status='unavailable'),load=reading(.315,395),
+                      charge=reading(0,17232),discharge=reading(.301,395),
+                      export=reading(.021,395),soc=reading(74,395,'%'))
+        self.r['import']=reading(0,995)
+        v.freeze(self.db,self.plan,datetime.fromisoformat(self.plan['issued']))
+        r=self.preview()
+        self.assertEqual(r['evLastUnpluggedAgeSeconds'],29539)
+        self.assertTrue(r['holdNow'])
+        self.assertFalse(r['ifStillUnpluggedHoldNow'])
+        self.assertAlmostEqual(r['solarProxyKw'],.035)
+        self.assertTrue(r['chargeZeroInferred'])
+        raw=self.db.execute('SELECT detail FROM dynamic_inputs').fetchone()[0]
+        self.assertTrue(json.loads(raw)['rows'][0][2])
+        self.r['ev_power']['value']=2
+        self.assertNotIn('ifStillUnpluggedHoldNow',self.preview())
+        self.r['ev_power']=reading(0,29539)
+        self.r['ev_status']['status']='unavailable'
+        self.assertNotIn('ifStillUnpluggedHoldNow',self.preview())
+        self.r['charge']['value']=1
+        self.assertIsNone(self.preview()['solarProxyKw'])
+        self.r['charge']['value']=0
+        self.r['discharge']['value']=0
+        self.assertIsNone(self.preview()['solarProxyKw'])

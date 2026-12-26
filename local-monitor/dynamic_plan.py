@@ -59,10 +59,25 @@ def power(readings,key,now):
     return value/1000 if unit=='w' else value
 
 
-def inputs(payload, now, demand, solar, start, blocked, buffer, import_p):
+def last_unplugged(payload, now):
+    """Age of the last consistent disconnected pair, never proof of liveness."""
+    if not payload.get('connected'):
+        return None
+    readings = payload['readings']
+    status, watts = (readings.get(k, {}) for k in ('ev_status', 'ev_power'))
+    if (status.get('value') != 'unplugged' or watts.get('value') != 0
+            or str(watts.get('unit')).lower() not in ('kw', 'w')):
+        return None
+    stamps = [timestamp(r) for r in (status, watts) if r.get('status') == 'available']
+    if len(stamps) != 2 or any(t is None or t > now+1 for t in stamps):
+        return None
+    return round(now-min(stamps))
+
+
+def inputs(payload, now, demand, solar, start, blocked, buffer, import_p, *, assume_idle=False):
     readings = payload['readings']
     state,_ = classify(payload,now)
-    ev = state != 'idle'
+    ev = state != 'idle' and not assume_idle
     sessions = payload.get('octopusSessions',{})
     free = [e for e in sessions.get('events',[]) if e.get('status')=='joined'
             and e.get('kind') in ('happyHour','powerUp','powerUpOrHappyHour')
@@ -79,7 +94,17 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p):
                                          ('load','charge','discharge','import','export')]
     # Proxy for residual AC solar, never an export settlement or generation reading.
     proxy = None
-    if not ev and load and None not in (charge,discharge,grid,export):
+    # A positive, recent discharge supports zero simultaneous battery charge.
+    # Never carry forward stale positive power or infer missing grid readings.
+    zero_inferred = False
+    c = readings.get('charge', {})
+    ts = timestamp(c)
+    if (charge is None and discharge and c.get('status') == 'available'
+            and c.get('value') == 0 and str(c.get('unit')).lower() in ('w','kw')
+            and ts is not None and ts < now-1200):
+        charge = 0
+        zero_inferred = True
+    if load and None not in (charge,discharge,grid,export):
         proxy = max(0,load+charge+export-grid-discharge)
     current = int(now//1800)*1800
     baseline = {r['start']:r['loadKwh'] for r in demand['intervals']}
@@ -101,7 +126,7 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p):
                 or any(e['start']<(t+1800)*1000 and e['end']>t*1000 for e in free))
         rows.append([t,(expected*(1+buffer/100)-pv)*fraction,hold,fraction])
     joined = any(e['start']<=now*1000<e['end'] for e in free)
-    return dict(rows=rows,ev=state,cheap=cheap,joined=joined,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
+    return dict(rows=rows,ev=state,cheap=cheap,joined=joined,chargeZeroInferred=zero_inferred,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
 
 
 def refresh(store, payload, now):
@@ -131,6 +156,12 @@ def refresh(store, payload, now):
     soc = number(readings,'soc',now)
     summary = dict(status='preview',day=day,asOf=now,socPct=soc,ev=live['ev'],
                    frozenPlan=bool(plan),solarIssued=solar['issued'],cheap=live['cheap'])
+    age = last_unplugged(payload,now)
+    summary['evLastUnpluggedAgeSeconds'] = age
+    stale_pair = age is not None and live['ev']=='unknown'
+    if stale_pair:
+        summary['ev']='unplugged_last_reported_unverified'
+    summary['previewVersion']=2
     if soc is None or not 0<=soc<=100:
         summary['status']='SOC unavailable'
     elif minute(now)<330:
@@ -138,9 +169,18 @@ def refresh(store, payload, now):
     else:
         summary['holdNow']=live['rows'][0][2]
         summary['solarProxyKw']=live['solarProxyKw']
+        summary['chargeZeroInferred']=live['chargeZeroInferred']
+        summary['evPrecaution']=live['ev']=='unknown'
         summary['joinedSessionNow']=live['joined']
         summary['reviewCharging']=live['cheap'] or live['joined']
         rates = {str(t):plan.get('fixedP',12) for t,_,_,_ in live['rows']}
+        if stale_pair:
+            # Display only. Never persist this assumption in pre-slot replay inputs.
+            idle = inputs(payload,now,demand,solar,now,blocked,plan.get('bufferPct',10),
+                          plan.get('importP',3.3),assume_idle=True)
+            summary['ifStillUnpluggedHoldNow']=idle['rows'][0][2]
+            sales = schedule(soc*CAPACITY/100,idle,rates)
+            summary['ifStillUnpluggedFixedExportKwh']=round(sum(sales.values()),3)
         for name,prices in [('fixed',rates),('agile',plan.get('agilePrices',{}))]:
             if all(t in prices for t in rates):
                 sales = schedule(soc*CAPACITY/100,live,prices)
@@ -173,7 +213,7 @@ if __name__ == '__main__':
         for _ in range(40):
             if store.execute("SELECT 1 FROM sqlite_master WHERE name='dynamic_latest'").fetchone():
                 row = store.execute('SELECT detail FROM dynamic_latest WHERE id=1').fetchone()
-                if row and time.time()-json.loads(row[0])['asOf']<100:
+                if row and json.loads(row[0]).get('previewVersion')==2 and time.time()-json.loads(row[0])['asOf']<100:
                     report = json.loads(row[0])
                     for key,value in report.items():
                         if key.endswith('Sales'):
