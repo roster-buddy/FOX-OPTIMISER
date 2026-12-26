@@ -119,3 +119,9 @@ if __name__ == '__main__':
     print('Open-Meteo |',result['day'],'saved at',result['issued'])
     print('Low / expected / high kWh',*[round(result[k],3) for k in ('low','expected','high')])
     print('Calibration days',result['trainingDays'],'adjustment',round(result['adjustment'],3))
+    # Keep successful weather updates available even if local demand data is missing.
+    try:
+        from demand_daily import save
+        save(db, store, result, clock())
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+        print('Demand unavailable:', type(exc).__name__)
