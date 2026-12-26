@@ -244,6 +244,18 @@ def handler_for(monitor):
                 self.end_headers()
                 return
             path = urlsplit(self.path).path
+            if path == '/strategy':
+                page = Path(__file__).with_name('strategy.html')
+                self.send_payload(page.read_bytes(), 'text/html; charset=utf-8')
+                return
+            if path == '/api/strategy':
+                import strategy_view
+                try:
+                    data = strategy_view.view(monitor.data, time.time())
+                    self.send_payload(json.dumps(data,allow_nan=False).encode(), 'application/json')
+                except (sqlite3.Error, ValueError, TypeError, OSError):
+                    self.send_payload(b'{}', 'application/json', 503)
+                return
             if path == '/api/live':
                 with monitor.lock:
                     payload = json.dumps(monitor.latest).encode()
@@ -271,6 +283,7 @@ def handler_for(monitor):
                 return
             payload = file.read_bytes()
             if file.suffix == '.html':
+                payload = payload.replace(b'</header>', b'</header><a href="/strategy" style="display:block;padding:12px 16px;background:#123f39;color:#d4ffe9;border-radius:12px;text-decoration:none;font-weight:600">Battery strategy &nbsp; &rarr;</a>', 1)
                 payload = payload.replace(b'</body>', b'<script src="/monitor-ui.js"></script></body>')
             self.send_payload(payload, self.guess_type(str(file)))
 
