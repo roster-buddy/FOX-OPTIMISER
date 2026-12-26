@@ -18,7 +18,7 @@ FIELDS = ('chargeKwh', 'dischargeKwh', 'gridChargeKwh', 'otherChargeKwh',
           'attributedExportGbp', 'exportUpliftGbp', 'netGbp', 'netWithoutHouseGbp')
 ASSUMPTIONS = (
     'FoxCloud estimated charge/discharge treated as AC-equivalent; electrical measurement boundaries are unverified.',
-    'Charging up to measured grid import is valued at the Home rate; remaining charge is assumed otherwise exportable at the contemporaneous export rate.',
+    'Charging up to reconciled Home import excluding EV-billed energy is valued at the Home rate; remaining charge is assumed otherwise exportable at the contemporaneous export rate.',
     'Discharge up to metered export is allocated to battery export first; remaining discharge is assumed to offset site imports. Concurrent solar export cannot be separated.',
     'No household avoided-import benefit is counted in intervals with supplier EV-billed energy or observed Ohme charging. Other intervals assume remaining discharge serves the house; physical EV exclusion is not verified.',
     'Household avoided cost uses low rates only 23:30–05:30 or a dated active Ohme Smart charging half-hour; otherwise use the dated standard rate. Actual charging cost uses the observed weighted Home rate.',
@@ -52,6 +52,18 @@ def home_rate(slot, estimate, rates):
     return value, 'assumed_clock_band'
 
 
+def reconciled_import(incoming, estimate):
+    """Return Home and EV kWh only where all bands agree with the meter."""
+    bands = [estimate.get(k) for k in ('homeLowKwh', 'homeStandardKwh', 'evLowKwh', 'evStandardKwh')]
+    meter = incoming.get('value')
+    if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in [meter, *bands]):
+        return None
+    home, ev = sum(bands[:2]), sum(bands[2:])
+    if abs(home + ev - meter) > .00001:
+        return None
+    return home, ev
+
+
 def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates, ev_observed=False, smart_observed=False):
     """One matched interval, with explicit allocation and no double-counted cash."""
     if any(x is None for x in (c, d, incoming, outgoing, price, estimate)):
@@ -62,11 +74,15 @@ def slot_value(slot, c, d, incoming, outgoing, price, estimate, rates, ev_observ
     if any(row['end'] != end for row in (incoming, outgoing, price, estimate)):
         return None, 'missing'
     charge, discharge = c[0], d[0]
-    grid_charge = min(charge, incoming['value'])
+    split = reconciled_import(incoming, estimate)
+    if split is None:
+        return None, 'import_mismatch'
+    home_import, ev_import = split
+    grid_charge = min(charge, home_import)
     other_charge = charge-grid_charge
     exported = min(discharge, outgoing['value'])
     site = discharge-exported
-    ev_billed = estimate['evLowKwh']+estimate['evStandardKwh'] > 0
+    ev_billed = ev_import > 0
     house = 0.0 if ev_billed or ev_observed or smart_observed else site
     cost_rate, source = home_rate(slot, estimate, rates)
     rate, confirmed = avoidance_rate(slot, estimate, rates, smart_observed)
@@ -97,6 +113,7 @@ def aggregate(days):
                 expectedIntervals=sum(d['expectedIntervals'] for d in days),
                 matchedIntervals=sum(d['matchedIntervals'] for d in days),
                 assumedRateIntervals=sum(d['assumedRateIntervals'] for d in days),
+                importMismatchIntervals=sum(d["importMismatchIntervals"] for d in days),
                 missingIntervals=sum(d['missingIntervals'] for d in days),
                 sampleGapIntervals=sum(d['sampleGapIntervals'] for d in days),
                 missingHomeRateIntervals=sum(d['missingHomeRateIntervals'] for d in days),
@@ -138,6 +155,7 @@ def report(db, history, ohme_evidence=None):
                     values.append(result)
             days.append(dict(day=day.isoformat(), expectedIntervals=(hi-lo)//1800,
                              matchedIntervals=len(values), assumedRateIntervals=sum(v['assumedRate'] for v in values),
+                             importMismatchIntervals=rejected['import_mismatch'],
                              missingIntervals=rejected['missing'], sampleGapIntervals=rejected['sample_gap'],
                              missingHomeRateIntervals=rejected['home_rate_missing'],
                              **{key: sum(v[key] for v in values) if values else None for key in FIELDS}))

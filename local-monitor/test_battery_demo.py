@@ -22,7 +22,7 @@ class DemoTests(unittest.TestCase):
         t=self.start
         row=lambda v: dict(start=t*1000,end=(t+1800)*1000,value=v)
         return demo.slot_value(t,[c,seconds],[d,seconds],row(i),row(x),
-                               dict(end=(t+1800)*1000,pence=rate),est or estimate(t),weights or {})
+                               dict(end=(t+1800)*1000,pence=rate),est or estimate(t,i),weights or {})
 
     def test_cost_and_benefit_do_not_double_count(self):
         r,why=self.slot(2,3,1.5,1,rate=30)
@@ -36,11 +36,25 @@ class DemoTests(unittest.TestCase):
         self.assertAlmostEqual(r['netWithoutHouseGbp'],.045)
 
     def test_ev_billed_slot_never_credited_as_house(self):
-        r,_=self.slot(1,2,1,0,estimate(self.start,ev=1))
+        r,_=self.slot(1,2,1,0,estimate(self.start,0,ev=1))
         self.assertEqual(r['evExcludedKwh'],2)
         self.assertEqual(r['assumedHouseKwh'],0)
         self.assertEqual(r['houseAvoidedGbp'],0)
-        self.assertAlmostEqual(r['netGbp'],-.07)
+        self.assertEqual(r['gridChargeKwh'], 0)
+        self.assertAlmostEqual(r['netGbp'], -.12)
+
+    def test_mixed_import_only_home_can_charge_battery(self):
+        r, reason = self.slot(1, 0, 3, 0, estimate(self.start, .25, ev=2.75))
+        self.assertIsNone(reason)
+        self.assertAlmostEqual(r['gridChargeCostGbp'], .25 * .07)
+        self.assertAlmostEqual(r['solarOpportunityGbp'], .75 * .12)
+
+    def test_reject_mismatched_or_invalid_supplier_split(self):
+        for est in (estimate(self.start, .5, ev=1), estimate(self.start, 2, ev=-1),
+                    estimate(self.start, float('nan'))):
+            r, reason = self.slot(1, 0, 1, 0, est)
+            self.assertIsNone(r)
+            self.assertEqual(reason, 'import_mismatch')
 
     def test_missing_price_or_coverage_is_not_zero(self):
         r,reason=self.slot(0,1,0,0,estimate(self.start,0,0))
