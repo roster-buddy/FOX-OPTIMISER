@@ -292,6 +292,25 @@ def possible_absences(observations, first, today, confirmed):
     return result
 
 
+def zero_flow_slots(points, start, end):
+    """Use in-slot readings so interpolation across a restart cannot hide a gap."""
+    groups = {}
+    for ts, value in points:
+        if start <= ts < end:
+            groups.setdefault(int(ts // 1800) * 1800, []).append((ts, value))
+    return {slot for slot, samples in groups.items()
+            if samples[-1][0] - samples[0][0] >= 1200
+            and all(value == 0 for _, value in samples)
+            and all(b[0] - a[0] <= MAX_GAP for a, b in zip(samples, samples[1:]))}
+
+
+def meter_value(index, slot):
+    reading = index.get(slot)
+    if aligned(reading, slot) and nonnegative(reading.get('value')):
+        return reading['value']
+    return None
+
+
 def report(db, history, now, ohme_evidence=None, confirmed_absences=None):
     today = finance.london_date(now)
     earliest = max(finance.INSTALLATION, today-timedelta(days=HISTORY_DAYS))
@@ -300,15 +319,23 @@ def report(db, history, now, ohme_evidence=None, confirmed_absences=None):
     first = learning_start(earliest,today,WINDOW_DAYS,absences)
     start, end = finance.civil_start(earliest), finance.civil_start(today)
     windows = {}
+    quiet = []
     for metric in METRICS:
         points = db.execute('SELECT time,value FROM foxcloud_samples WHERE metric=? AND time>=? AND time<? ORDER BY time',
                             (metric,start-MAX_GAP,end+MAX_GAP)).fetchall()
         # Reject invalid sample pairs rather than bridging across bad readings.
         points = [(t,v if type(v) in (int,float) and math.isfinite(v) else math.nan) for t,v in points]
+        if metric in ('load', 'charge', 'discharge'):
+            quiet.append(zero_flow_slots(points, start, end))
         _,_,windows[metric] = integrate(points,start,end,slots=True)
     estimates = finance.index(history.get('supplierEstimates',[]))
     incoming = finance.index(history['streams']['gridImport'])
     outgoing = finance.index(history['streams']['gridExport'])
+    # Simultaneously flat Fox channels are suspicious even with Octopus pending.
+    # Meter flows are evidence only. Neither direction represents household load.
+    suspect = set.intersection(*quiet)
+    outages = [dict(start=t*1000, octopusImportKwh=meter_value(incoming, t),
+                    octopusExportKwh=meter_value(outgoing, t)) for t in sorted(suspect)]
     active, smart, _ = observed_charging_slots(db) if ohme_evidence is None else ohme_evidence
     ohme_diagnostics = {}
     corroborated = unplugged_evidence(db,start,end,ohme_diagnostics)
@@ -330,6 +357,10 @@ def report(db, history, now, ohme_evidence=None, confirmed_absences=None):
             continue
         kind = 'weekday' if day.weekday()<5 else 'weekend'
         for i,t in enumerate(range(lo,hi,1800)):
+            if t in suspect:
+                if day >= first:
+                    counts['suspectedFoxOutage'] += 1
+                continue
             value, reason = household_sample(t,windows,incoming.get(t),outgoing.get(t),estimates.get(t),t in active or t in smart)
             if reason:
                 if day>=first:
@@ -353,6 +384,7 @@ def report(db, history, now, ohme_evidence=None, confirmed_absences=None):
         profile['validation'] = validation([r for r in observations if r[0]>=lo],lo,today,absences) if days>=42 else None
         learning_windows[str(days)] = profile
     return dict(quality='historical_household_candidates', **primary, windowDays=WINDOW_DAYS,
+                suspectedFoxOutages=outages,
                 expectedIntervals=sum(counts.values()),counts=dict(counts),minimumSamples=MIN_SAMPLES,
                 ohmeUnconfirmed=dict(ohme_unconfirmed),validation=learning_windows[str(WINDOW_DAYS)]['validation'],
                 learningWindows=learning_windows,historyFrom=earliest.isoformat(),

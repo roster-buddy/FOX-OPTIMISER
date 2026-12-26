@@ -31,6 +31,26 @@ class HouseholdLearningTest(unittest.TestCase):
         args.update(kwargs)
         return h.household_sample(**args)
 
+    def test_christmas_zero_flows_and_restart(self):
+        t = finance.civil_start(date(2026, 12, 25)) + 12 * 3600
+        restart = t + 6 * 1800
+        for metric in ('load', 'charge', 'discharge', 'meter2'):
+            self.db.executemany('INSERT INTO foxcloud_samples VALUES (?,?,?,?,?)',
+                [(ts, metric, 0, 'test', ts) for ts in range(t, restart, 300)])
+        for i, imp in enumerate((0, .02, 1.4)):
+            slot = t + i * 1800
+            self.history['streams']['gridImport'].append(row(slot, value=imp))
+            self.history['streams']['gridExport'].append(row(slot, value=0))
+            self.history['supplierEstimates'].append(estimate(slot, imp))
+        self.record_slot(restart, .4)
+        r = h.report(self.db, self.history, t + 43200)
+        self.assertEqual(r['eligibleIntervals'], 1)
+        self.assertEqual(r['counts']['suspectedFoxOutage'], 6)
+        gaps = r['suspectedFoxOutages']
+        self.assertEqual([g['start'] for g in gaps], list(range(t*1000, restart*1000, 1800000)))
+        self.assertEqual([g['octopusImportKwh'] for g in gaps], [0, .02, 1.4, None, None, None])
+        self.assertIsNone(gaps[-1]['octopusExportKwh'])
+
     def test_sample_gates(self):
         self.assertEqual(self.sample(),(.3,None))
         self.assertEqual(self.sample(ev_active=True),(None,'evObserved'))
