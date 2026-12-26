@@ -21,7 +21,7 @@ def stamp(t):
 def agile_prices(times, region):
     if not re.fullmatch('[A-P]',region):
         raise ValueError('Invalid tariff region')
-    query = urlencode(dict(period_from=stamp(times[0]),period_to=stamp(times[-1]+1800),page_size=100))
+    query = urlencode(dict(period_from=stamp(times[0]),period_to=stamp(times[-1]+1800),page_size=max(100,len(times))))
     url = (f'https://api.octopus.energy/v1/products/{PRODUCT}/electricity-tariffs/'
            f'E-1R-{PRODUCT}-{region}/standard-unit-rates/?{query}')
     with urlopen(url,timeout=15) as response:
