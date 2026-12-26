@@ -149,7 +149,48 @@ def aggregate(days):
                 **{k: sum(d[k] for d in used) if used else None for k in FIELDS})
 
 
+def early_daily_scenario(history, first_sample, today, rates):
+    """Separate calendar-day scenario before the first Fox battery sample."""
+    if first_sample is None:
+        return None
+    stop = min(today, finance.london_date(first_sample))
+    if stop <= finance.INSTALLATION:
+        return None
+    daily = {}
+    for row in history.get('foxcloudDaily', []):
+        daily.setdefault(row['day'], {})[row['metric']] = row['kwh']
+    rows = []
+    day = finance.INSTALLATION
+    while day < stop:
+        key = day.isoformat()
+        day += timedelta(days=1)
+        data = daily.get(key, {})
+        values = [data.get(k) for k in ('charge', 'discharge', 'export')]
+        row = dict(day=key, scenarioGbp=None)
+        rows.append(row)
+        if any(v is None or not math.isfinite(v) or v < 0 for v in values):
+            row['reason'] = 'missing_or_invalid_energy'
+            continue
+        charge, discharge, export = values
+        site = max(0, discharge - export)
+        row.update(chargeKwh=charge, dischargeKwh=discharge, siteKwh=site)
+        low, peak = rates.get((key, 'Low')), rates.get((key, 'Standard'))
+        if ((charge and (low is None or not math.isfinite(low))) or
+                (site and (peak is None or not math.isfinite(peak)))):
+            row['reason'] = 'missing_dated_home_rate'
+            continue
+        cost = charge * low if charge else 0
+        benefit = site * peak if site else 0
+        row.update(chargeCostGbp=cost, assumedHouseBenefitGbp=benefit,
+                   scenarioGbp=benefit - cost)
+    priced = [r for r in rows if r['scenarioGbp'] is not None]
+    return dict(days=rows, pricedDays=len(priced), expectedDays=len(rows),
+                pricedSubtotalGbp=sum(r['scenarioGbp'] for r in priced) if priced else None,
+                assumptions='London calendar days before Fox sample coverage. Assume all charging at dated Home Low, export from battery first, remaining discharge at Home Standard. EV use cannot be separated. Excludes export earnings and credits. Never included in recorded recovery.')
+
+
 def report(db, history, now, ohme_evidence=None):
+    scenario = None
     today = finance.london_date(now)
     last = today
     if finance.boundary(last)>now:
@@ -172,6 +213,10 @@ def report(db, history, now, ohme_evidence=None):
         ev_slots,smart_slots,max_slots=observed_charging_slots(db) if ohme_evidence is None else ohme_evidence
         estimates = finance.index(history.get('supplierEstimates',[]))
         rates = rate_weights(estimates)
+        first_sample = db.execute(
+            "SELECT MIN(time) FROM foxcloud_samples WHERE metric IN ('charge','discharge')"
+        ).fetchone()[0]
+        scenario = early_daily_scenario(history, first_sample, today, rates)
         incoming = finance.index(history['streams']['gridImport'])
         outgoing = finance.index(history['streams']['gridExport'])
         prices = finance.index(history['tariffs']['export'])
@@ -248,6 +293,6 @@ def report(db, history, now, ohme_evidence=None):
             day += timedelta(days=1)
     months = sorted({d['day'][:7] for d in days},reverse=True)
     return dict(quality=QUALITY, installation=first.isoformat(), targetGbp=TARGET,
-                assumptions=ASSUMPTIONS, days=days,
+                earlyDailyScenario=scenario, assumptions=ASSUMPTIONS, days=days,
                 months=[dict(month=m,**aggregate([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=aggregate(days), forecast=None, verifiedEvExclusion=False)

@@ -274,5 +274,35 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(dec['pendingCreditCount'],0)
 
 
+class EarlyDailyTests(unittest.TestCase):
+    def test_calendar_cutoff_and_no_export_or_credit_income(self):
+        day = finance.INSTALLATION
+        key = str(day)
+        rates = {(key, 'Low'): .04, (key, 'Standard'): .25}
+        history = dict(foxcloudDaily=[
+            dict(day=key, metric=k, kwh=v) for k, v in
+            [('charge', 10), ('discharge', 8), ('export', 5), ('generation', 25)]])
+        start = finance.civil_start(day + timedelta(days=1))
+        out = recovery.early_daily_scenario(history, start, self.today, rates)
+        self.assertEqual(out['expectedDays'], 1)
+        self.assertAlmostEqual(out['pricedSubtotalGbp'], .35)
+        missing = recovery.early_daily_scenario(history, start, self.today, {})
+        self.assertIsNone(missing['pricedSubtotalGbp'])
+        self.assertEqual(missing['pricedDays'], 0)
+        self.assertIsNone(recovery.early_daily_scenario(history, None, self.today, rates))
+
+    today = date(2026, 12, 26)
+
+    def test_partial_day_and_missing_history_never_fill_ledger(self):
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            t = finance.civil_start(date(2026, 10, 25)) + 7260
+            db.execute("INSERT INTO foxcloud_samples VALUES (?,?,?,?,?)", (t,'charge',1,'offset',t))
+            result = recovery.report(db, accounting.read(db), finance.civil_start(self.today))
+            self.assertEqual(result['earlyDailyScenario']['expectedDays'], 20)
+            self.assertIsNone(result['earlyDailyScenario']['pricedSubtotalGbp'])
+            self.assertIsNone(result['lifetime']['recoveryGbp'])
+
+
 if __name__=='__main__':
     unittest.main()
