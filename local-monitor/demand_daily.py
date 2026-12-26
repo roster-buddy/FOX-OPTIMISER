@@ -46,12 +46,18 @@ def save(db, store, solar, now, absence_path=Path('/data/household_absences.json
         raise ValueError('Solar forecast is not for tomorrow')
     history = learning.report(db, accounting.read(db), now.timestamp(),
                               confirmed_absences=learning.load_absences(absence_path))
+    current = store.execute('SELECT detail FROM latest WHERE day=?',
+                            (str(now.astimezone(UK).date()),)).fetchone()
+    today = forecast(history,json.loads(current[0])) if current else None
     result = forecast(history, solar)
     result['batterySimulation'] = overnight_target.scenarios(result, solar)
     result['solarIssued'] = solar['issued']
     result['issued'] = now.isoformat()
     with store:
         store.execute('CREATE TABLE IF NOT EXISTS demand_latest(day TEXT PRIMARY KEY, detail TEXT)')
+        if today:
+            store.execute('INSERT OR REPLACE INTO demand_latest VALUES (?,?)',
+                          (today['day'],json.dumps(today,allow_nan=False)))
         store.execute('INSERT OR REPLACE INTO demand_latest VALUES (?,?)',
                       (str(target), json.dumps(result, allow_nan=False)))
     print('Typical household demand excluding known EV slots', target, result['status'])

@@ -1,0 +1,104 @@
+from datetime import datetime
+import json
+import sqlite3
+import unittest
+
+import dynamic_plan as d
+import vpp_comparison as v
+
+
+class DynamicTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026,12,27,12,28,tzinfo=d.UK)
+        self.ts = self.now.timestamp()
+        self.slot = int(self.ts//1800)*1800
+        self.day = str(self.now.date())
+        self.times = list(d.slots(self.now.date()))
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.execute('CREATE TABLE latest(day TEXT, detail TEXT)')
+        self.db.execute('CREATE TABLE demand_latest(day TEXT, detail TEXT)')
+        self.solar = dict(day=self.day,issued=self.now.isoformat(),halfHours={str(t):0 for t in self.times})
+        self.load = dict(day=self.day,status='complete',intervals=[dict(start=t,loadKwh=.15) for t in self.times])
+        self.db.execute('INSERT INTO latest VALUES (?,?)',(self.day,json.dumps(self.solar)))
+        self.db.execute('INSERT INTO demand_latest VALUES (?,?)',(self.day,json.dumps(self.load)))
+        def sensor(value,unit):
+            return dict(status='available',unit=unit,value=value,last_reported=self.now.isoformat())
+        self.r = dict(soc=sensor(70,'%'),load=sensor(.3,'kW'),ev_power=sensor(0,'W'),
+                      ev_status=sensor('unplugged',''),import_rate=sensor(.22,'GBP/kWh'))
+        self.payload = dict(connected=True,readings=self.r)
+        self.plan = dict(day=self.day,issued='2026-12-26T23:00:00+00:00',
+                         importP=3.3,fixedP=12,blocked=[],bufferPct=10,agilePrices={},
+                         household=dict(trajectory=[dict(start=self.times[11])]),
+                         fixed=dict(status='modelled',targetPct=100,sales=[]))
+    def preview(self):
+        return d.refresh(self.db,self.payload,self.ts)
+
+    def test_lower_soc_and_heavy_load_reduce_export(self):
+        before = self.preview()['fixedRemainingExportKwh']
+        self.r['load']['value']=2
+        self.assertLess(self.preview()['fixedRemainingExportKwh'],before)
+        self.r['soc']['value']=10
+        self.assertEqual(self.preview()['fixedRemainingExportKwh'],0)
+
+    def test_sun_and_reserve(self):
+        rates = {str(self.slot):20}
+        def sale(net):
+            return d.schedule(3,dict(rows=[[self.slot,net,False,1]]),rates).get(self.slot,0)
+        self.assertLess(sale(.8),sale(.2))
+        self.assertAlmostEqual(sale(0),.95)
+        self.assertFalse(d.schedule(10,dict(rows=[[self.slot,0,True,1]]),rates))
+
+    def test_ev_rate_and_session_events(self):
+        self.assertFalse(self.preview()['holdNow'])
+        self.r['ev_power']['value']=7000
+        self.assertTrue(self.preview()['holdNow'])
+        self.r['ev_power']['value']=0
+        self.r['import_rate']['value']=.033
+        self.assertTrue(self.preview()['reviewCharging'])
+        self.r['import_rate']['value']=.22
+        event=dict(kind='happyHour',status='available',start=self.ts*1000,end=(self.ts+600)*1000)
+        self.payload['octopusSessions']=dict(events=[event])
+        self.assertFalse(self.preview()['holdNow'])
+        event['status']='joined'
+        self.assertTrue(self.preview()['holdNow'])
+
+    def test_frozen_independent_and_causal(self):
+        v.freeze(self.db,self.plan,datetime.fromisoformat(self.plan['issued']))
+        self.preview()
+        t,raw=self.db.execute('SELECT start,detail FROM dynamic_inputs').fetchone()
+        self.assertLess(json.loads(raw)['asOf'],t)
+        self.assertEqual(json.loads(self.db.execute('SELECT plan FROM strategy_history').fetchone()[0]),self.plan)
+        rows=[dict(t=t,net=0,ev=False,price=.2,revenue=0,homeCost=0)]
+        with self.assertRaises(v.Pending):
+            v.replay(rows,8,8,self.plan,'fixed',0,{})
+        with self.assertRaises(v.Pending):
+            v.replay(rows,8,8,self.plan,'fixed',0,{t:dict(asOf=t+1)})
+        outcome=v.replay(rows,8,8,self.plan,'fixed',0,{t:json.loads(raw)})
+        self.assertIn('deltaBeforeCreditsGbp',outcome)
+
+    def test_stale_soc(self):
+        self.r['soc']['last_reported']='2026-12-26T12:00:00Z'
+        self.assertEqual(self.preview()['status'],'SOC unavailable')
+
+    def test_lower_solar_and_captured_comparison(self):
+        t = self.slot
+        self.solar['halfHours'][str(t+1800)]=.15
+        def energy():
+            inputs = d.inputs(self.payload,self.ts,self.load,self.solar,t+1800,set(),10,3.3)
+            rates = {str(stamp):12 for stamp, *_ in inputs['rows']}
+            return sum(d.schedule(7,inputs,rates).values())
+        better = energy()
+        self.solar['halfHours'][str(t+1800)]=0
+        self.assertLess(energy(),better)
+
+    def test_replay_uses_modelled_charge(self):
+        times=self.times[11:47]
+        rows=[dict(t=t,net=0,ev=False,price=.2,revenue=0,homeCost=0) for t in times]
+        inputs={t:dict(asOf=t-60,rows=[[s,0,False,1] for s in times if s>=t]) for t in times}
+        static=v.replay(rows,6,6,self.plan,'fixed',0)
+        dynamic=v.replay(rows,6,6,self.plan,'fixed',0,inputs)
+        self.assertEqual(static['exportKwh'],0)
+        self.assertAlmostEqual(dynamic['exportKwh'],5.5*.95)
+        self.assertGreaterEqual(dynamic['at19Kwh'],2)
+        self.assertAlmostEqual(dynamic['closingKwh'],.5)
