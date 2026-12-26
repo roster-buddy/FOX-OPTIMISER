@@ -244,6 +244,18 @@ def handler_for(monitor):
                 self.end_headers()
                 return
             path = urlsplit(self.path).path
+            if path == '/exports':
+                page = Path(__file__).with_name('export_watch.html')
+                self.send_payload(page.read_bytes(), 'text/html; charset=utf-8')
+                return
+            if path == '/api/exports':
+                import export_watch
+                try:
+                    data = export_watch.view(monitor.data,time.time())
+                    self.send_payload(json.dumps(data,allow_nan=False).encode(), 'application/json')
+                except (sqlite3.Error, ValueError):
+                    self.send_payload(b'{}', 'application/json',503)
+                return
             if path == '/strategy':
                 page = Path(__file__).with_name('strategy.html')
                 self.send_payload(page.read_bytes(), 'text/html; charset=utf-8')
@@ -283,7 +295,7 @@ def handler_for(monitor):
                 return
             payload = file.read_bytes()
             if file.suffix == '.html':
-                payload = payload.replace(b'</header>', b'</header><a href="/strategy" style="display:block;padding:12px 16px;background:#123f39;color:#d4ffe9;border-radius:12px;text-decoration:none;font-weight:600">Battery strategy &nbsp; &rarr;</a>', 1)
+                payload = payload.replace(b'</header>', b'</header><a href="/strategy" style="display:block;padding:12px 16px;background:#123f39;color:#d4ffe9;border-radius:12px;text-decoration:none;font-weight:600">Battery strategy &nbsp; &rarr;</a><a href="/exports" style="display:block;padding:14px 16px;margin:10px 0;background:#203854;color:#eef5ff;border-radius:12px;text-decoration:none;font-weight:600">Grid export monitor &nbsp; &rarr;</a>', 1)
                 payload = payload.replace(b'</body>', b'<script src="/monitor-ui.js"></script></body>')
             self.send_payload(payload, self.guess_type(str(file)))
 
