@@ -122,6 +122,8 @@ if __name__ == '__main__':
     # Keep successful weather updates available even if local demand data is missing.
     try:
         from demand_daily import save
-        save(db, store, result, clock())
+        demand = save(db, store, result, clock())
+        from export_demo import compare
+        compare(db, store, demand, buffer_pct=float(os.getenv("FOX_DEMO_BUFFER_PCT", "10")))
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
-        print('Demand unavailable:', type(exc).__name__)
+        print('Demand or export demo unavailable:', type(exc).__name__)
