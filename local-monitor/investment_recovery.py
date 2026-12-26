@@ -219,7 +219,55 @@ def early_daily_scenario(history, first_sample, today, rates):
                 assumptions='London calendar days before Fox sample coverage. Assume grid charging up to supplier Home import, Low first then Standard. Allocate measured Octopus export to battery first. Value remaining discharge at Standard. EV discharge cannot be separated. Excludes export earnings and credits. Never included in recorded recovery.')
 
 
+def charging_audit(start, end, estimates, imports, discharge, evidence):
+    """Replay a full-slot discharge pause. No SOC carry-forward or cash credit."""
+    active, smart, maximum = evidence
+    rows = []
+    rejected = 0
+    for t in range(start, end, 1800):
+        if regular_cheap(t):
+            continue
+        est, meter = estimates.get(t), imports.get(t)
+        if est is not None and (not meter or any(
+                r.get('start') != t*1000 or r.get('end') != (t+1800)*1000
+                for r in (est, meter)) or reconciled_import(meter, est) is None):
+            rejected += 1
+            est = None
+        low, standard, home = (est[k] if est else None for k in
+                               ('evLowKwh', 'evStandardKwh', 'homeLowKwh'))
+        observed = t in smart and t not in maximum
+        if not (low or standard or home or observed or t in active):
+            continue
+        band = 'unknown'
+        if home:
+            band = 'mixed' if est['homeStandardKwh'] else 'low'
+        elif est and est['homeStandardKwh']:
+            band = 'standard'
+        # A discounted car alone does not establish a discounted house.
+        # Missing Home usage can be supported by active Smart evidence.
+        pause = (t not in maximum and not standard and
+                 ((band == 'low' and (low or t in active or observed)) or
+                  (band == 'unknown' and observed)))
+        sample = discharge.get(t)
+        rows.append(dict(start=t*1000, homeBand=band, homeLowKwh=home,
+                         evLowKwh=low, evStandardKwh=standard,
+                         evStandardGbp=est.get('evStandardGbp') if est else None,
+                         ohmeSmart=observed, maxMode=t in maximum,
+                         dischargeKwh=sample[0] if covered(sample) else None,
+                         simulatePause=bool(pause)))
+    candidates = [r for r in rows if r['simulatePause']]
+    known = [r['dischargeKwh'] for r in candidates if r['dischargeKwh'] is not None]
+    return dict(outsideOvernight=rows, rejectedSupplierIntervals=rejected,
+                homeLowIntervals=sum(bool(r['homeLowKwh']) for r in rows),
+                evLowIntervals=sum(bool(r['evLowKwh']) for r in rows),
+                evLowWithoutHomeLowIntervals=sum(bool(r['evLowKwh']) and not r['homeLowKwh'] for r in rows),
+                evStandardKwh=sum(r['evStandardKwh'] or 0 for r in rows),
+                pauseIntervals=len(candidates), coveredPauseIntervals=len(known),
+                coveredPauseDischargeKwh=sum(known) if known else None)
+
+
 def report(db, history, now, ohme_evidence=None):
+    audit = None
     scenario = None
     today = finance.london_date(now)
     last = today
@@ -250,6 +298,8 @@ def report(db, history, now, ohme_evidence=None):
         incoming = finance.index(history['streams']['gridImport'])
         outgoing = finance.index(history['streams']['gridExport'])
         prices = finance.index(history['tariffs']['export'])
+        audit = charging_audit(start, end, estimates, incoming, windows['discharge'],
+                               (ev_slots, smart_slots, max_slots))
         day = first
         while day<=last or (day==today and day.isoformat() in rewards):
             credit_only=day>last
@@ -323,6 +373,6 @@ def report(db, history, now, ohme_evidence=None):
             day += timedelta(days=1)
     months = sorted({d['day'][:7] for d in days},reverse=True)
     return dict(quality=QUALITY, installation=first.isoformat(), targetGbp=TARGET,
-                earlyDailyScenario=scenario, assumptions=ASSUMPTIONS, days=days,
+                chargingAudit=audit, earlyDailyScenario=scenario, assumptions=ASSUMPTIONS, days=days,
                 months=[dict(month=m,**aggregate([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=aggregate(days), forecast=None, verifiedEvExclusion=False)
