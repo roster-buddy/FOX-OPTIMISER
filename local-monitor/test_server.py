@@ -118,9 +118,14 @@ class Tests(unittest.TestCase):
             origin = 'http://127.0.0.1:'+str(http.server_port)
             headers = {'Authorization': 'Basic '+base64.b64encode(b'fox:test-password').decode()}
             try:
-                for endpoint in ['/api/live', '/api/accounting']:
+                for endpoint in ['/api/live', '/api/accounting','/api/strategy','/strategy']:
                     with self.assertRaises(HTTPError) as error: urlopen(origin+endpoint)
                     self.assertEqual(error.exception.code, 401)
+                with urlopen(Request(origin+'/strategy',headers=headers)) as response:
+                    self.assertIn(b'Battery strategy',response.read())
+                with urlopen(Request(origin+'/api/strategy',headers=headers)) as response:
+                    self.assertEqual(json.load(response)['scores'],[])
+                self.assertFalse((Path(tmp)/'solar_forecasts.sqlite3').exists())
                 with urlopen(Request(origin+'/api/accounting', headers=headers)) as response:
                     history = json.loads(response.read())
                     self.assertEqual(history['providerDays'], [])
@@ -152,4 +157,3 @@ class Tests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-

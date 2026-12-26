@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Battery strategy · Fox Optimiser</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4f3;color:#122f30;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1060px;margin:auto;padding:22px 18px 60px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}a{color:#08695b;text-decoration:none;font-weight:650}button,select{border:1px solid #bccfcb;background:white;color:#16453f;padding:10px 13px;font:inherit;border-radius:12px;cursor:pointer}h1{font-size:clamp(26px,5vw,40px);letter-spacing:-.04em;margin:16px 0 0}h2{font-size:19px;letter-spacing:-.02em;margin:0 0 12px}p{margin:6px 0}small,.note{font-size:13px;color:#516969}.grid,.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.grid{margin:16px 0}.tiles{gap:10px}.card{background:white;border:1px solid #d9e4e0;padding:20px;border-radius:20px;min-width:0}.hero{background:#103936;color:white;border:0}.hero small,.hero .note{color:#c2e4db}.value{display:block;font-size:clamp(21px,3vw,28px);font-weight:680;letter-spacing:-.04em}.big{font-size:46px;line-height:1.2;color:#acffce}.bar{height:9px;border-radius:10px;background:#35635d;margin:10px 0 18px;overflow:hidden}.bar div{height:100%;background:#87e8b5}.tag{display:inline-block;font-size:12px;font-weight:700;color:#784308;background:#fff1cf;border-radius:8px;padding:5px 9px}.line{border-top:1px solid #dce6e2;padding:10px 0;margin-top:6px}.hero .line{border-color:#426663}.warn{color:#943e0a;font-weight:650}details{margin-top:12px}summary{cursor:pointer;font-weight:600;padding:6px 0}.chart{display:flex;align-items:end;height:116px;gap:2px;border-bottom:1px solid #adbfba;margin-top:12px;background:repeating-linear-gradient(to top,transparent 0 28px,#e7edec 28px 29px)}.chart div{display:flex;align-items:end;flex:1;height:100%}.chart i{width:50%;background:#158578}.chart i+i{background:#e79c22}.axis{display:flex;justify-content:space-between;color:#516969;font-size:12px}.tile{min-width:0}.single{grid-column:1/-1}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;padding:9px 3px;border-bottom:1px solid #e2e9e6}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#516969}#status{min-height:20px}b{font-weight:650}
+@media(max-width:740px){.grid{grid-template-columns:1fr}.card{padding:16px}main{padding:14px 12px 50px}body{font-size:14px}td,th{font-size:12px;overflow-wrap:anywhere}table{table-layout:fixed}}
+</style></head><body><main>
+<header><a href="/">← Fox Optimiser</a><button id="refresh">Refresh</button></header>
+<h1>Battery strategy</h1><div class="row"><span class="note" id="status" role="status">Connecting to HomeClaw…</span><span class="tag">Simulation only · Octopus controls the battery</span></div>
+<div class="grid">
+<section class="card hero" id="live">Waiting for battery readings…</section>
+<section class="card" id="forecast">Waiting for forecasts…</section>
+<section class="card single" id="plans"></section>
+<section class="card" id="money">Loading recovery…</section>
+<section class="card"><div class="row"><h2>VPP comparison</h2><select aria-label="Comparison date" id="days"></select></div><div id="scores"></div></section>
+</div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Refreshing every minute.</p>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id), valid=Number.isFinite;
+const fmt=(v,n=2)=>valid(v)?v.toFixed(n):'—', k=v=>valid(v)?fmt(v,3)+' kWh':'—', gb=v=>valid(v)?(v<0?'−':'')+'£'+fmt(Math.abs(v)):'—';
+const pct=v=>valid(v)?fmt(v,0)+'%':'—';
+const time=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
+const day=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'Europe/London'});
+const tile=(label,val)=>'<div class="tile"><small>'+label+'</small><span class="value">'+val+'</span></div>';
+const line=(label,val)=>'<div class="row line"><span>'+label+'</span><b>'+val+'</b></div>';
+const note=t=>'<p class="note">'+t+'</p>';
+const sales=list=>(list||[]).map(x=>line(time(Number(x.start)*1000), k(x.kwh))).join('');
+function live(data){
+ const p=data.dynamicPreview||{}, age=Date.now()/1000-p.asOf;
+ const ok=data.connected&&p.status==='preview'&&age>=-5&&age<180;
+ const soc=ok?p.socPct:null;
+ let h='<h2>Today · Battery</h2>';
+ if(!ok){el('live').innerHTML=h+note('Preview unavailable or stale. Check the monitor and today’s forecast. Planning runs from 05:30 to 23:30.');return}
+ h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>Preview '+time(p.asOf*1000)+'</small></div><div class="bar"><div style="width:'+Math.max(0,Math.min(100,soc))+'%"></div></div>';
+ if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV status unknown')+'</span>';
+ else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
+ h+=line('Simulated discharge',p.holdNow?'On hold':'Allowed')+line('Remaining fixed export',k(p.fixedRemainingExportKwh));
+ if(valid(p.ifStillUnpluggedFixedExportKwh))h+=line('If still unplugged',k(p.ifStillUnpluggedFixedExportKwh));
+ if(valid(p.agileRemainingExportKwh))h+=line('Remaining Agile export',k(p.agileRemainingExportKwh));
+ h+=note('Solar estimate '+(valid(p.solarProxyKw)?fmt(p.solarProxyKw*1000,0)+' W':'unavailable')+(p.chargeZeroInferred?' · zero charging inferred':''));
+ if(p.reviewCharging)h+=note('Charging opportunity flagged for review.');
+ if(p.fixedSales)h+=sales(Object.entries(p.fixedSales).map(([start,kwh])=>({start,kwh})));
+ el('live').innerHTML=h;
+}
+function forecasts(d){
+ const s=d.solar, a=d.demand, b=d.export;
+ let h='<h2>Tomorrow · '+day(d.tomorrow)+'</h2>';
+ if(!s){el('forecast').innerHTML=h+note('Waiting for the hourly solar forecast.');el('plans').textContent='No export simulation yet.';return}
+ const old=Date.now()-Date.parse(s.issued)>7200000;
+ h+=note((old?'Stale forecast · ':'Updated ')+time(s.issued))+'<div class="tiles">'+tile('Expected solar',k(s.expected))+tile('Typical household',k(a?.loadKwh))+'</div>';
+ h+=note('Solar range '+fmt(s.low)+'–'+fmt(s.high)+' kWh');
+ if(a?.status==='complete'){
+ const top=Math.max(.001,...a.intervals.flatMap(r=>[r.loadKwh,r.solarKwh]));
+ h+='<div class="chart" aria-label="Half-hourly household demand and solar">'+a.intervals.map(r=>'<div><i style="height:'+r.loadKwh/top*100+'%"></i><i style="height:'+r.solarKwh/top*100+'%"></i></div>').join('')+'</div><div class="axis"><span>00:00</span><span>12:00</span><span>24:00</span></div>';
+ h+='<p><b style="color:#08786b">● Household</b>　<b style="color:#935900">● Solar</b></p>'+line('Shortfall before storage',k(a.shortfallKwh))+line('Surplus before storage',k(a.surplusKwh));
+ }else h+=note('Demand forecast incomplete. Missing periods are excluded.');
+ el('forecast').innerHTML=h;
+ let plan='<h2>Overnight targets · '+day(d.tomorrow)+'</h2>';
+ if(!b){el('plans').innerHTML=plan+note('Waiting for a matching demand and export plan.');return}
+ const base=a.batterySimulation?.expected;
+ plan+=note((old?'Stale · ':'')+'Household only '+pct(base?.target0530Pct)+' at 05:30 · '+pct(b.bufferPct)+' demand buffer lifts the model target to '+pct(b.household?.target0530Pct)+'.');
+ plan+='<table><tr><th>Scenario</th><th>05:30</th><th>Extra import</th><th>Export</th><th>Margin</th></tr>';
+ for(const [name,p] of [['Fixed',b.fixed],['Agile',b.agile]]){
+ plan+='<tr><td>'+name+'</td>'+(p?.status==='modelled'?'<td>'+pct(p.targetPct)+'</td><td>'+fmt(p.extraImportKwh)+'</td><td>'+fmt(p.exportKwh)+'</td><td>'+gb(p.marginGbp)+'</td>':'<td colspan="4">Pending · '+fmt(p?.priced,0)+'/36 prices</td>')+'</tr>';
+ }
+ plan+='</table>'+note('Energy in kWh. Extra gross margin versus buffered household use, before wear and rewards. Assumed import '+fmt(b.importP,1)+'p, fixed export '+fmt(b.fixedP,1)+'p per kWh. EV availability unverified.');
+ for(const [label,p] of [['Fixed',b.fixed],['Agile',b.agile]])if(p?.sales?.length)plan+='<details><summary>'+label+' export times</summary>'+sales(p.sales)+'</details>';
+ plan+=line('Saved plans', ['initial','revised','final'].map((v,i)=>['19:00','22:00','23:00'][i]+(d.stages.includes(v)?' ✓':' · pending')).join('　'));
+ const open=[...el('plans').querySelectorAll('details[open]')].map(x=>x.firstChild.textContent);
+ el('plans').innerHTML=plan;el('plans').querySelectorAll('details').forEach(x=>x.open=open.includes(x.firstChild.textContent));
+}
+function money(data){
+ const r=data.investmentRecovery, m=r?.lifetime, scenario=r?.earlyDailyScenario;
+ let h='<h2>Investment recovery</h2>';
+ if(!m){el('money').innerHTML=h+note('Waiting for recorded history.');return}
+ h+='<div class="tiles">'+tile('Recorded estimate',gb(m.recoveryGbp))+tile('Investment',gb(r.targetGbp))+'</div>';
+ h+=line('Household benefit',gb(m.batteryHouseGrossGbp))+line('Metered export earnings',gb(m.exportGbp))+line('Charging cost',gb(m.gridChargeCostGbp))+line('Charge Pack',gb(m.chargePackRewardGbp))+line('Octopoints',gb(m.octopointsCreditGbp));
+ h+=note(fmt(m.matchedIntervals,0)+' of '+fmt(m.expectedIntervals,0)+' half-hours matched. Export and credits can include partially covered days.');
+ if(scenario)h+=line('Separate early estimate',gb(scenario.pricedSubtotalGbp))+note('Excluded from the recorded figure. Based on daily battery totals and Octopus readings.');
+ el('money').innerHTML=h;
+}
+let scores=[];
+function comparison(){
+ const s=scores.find(x=>x.day===el('days').value);
+ if(!s){el('scores').innerHTML=note('Awaiting a saved 23:00 plan and a completed day of readings.');return}
+ if(s.pending){el('scores').textContent='Pending · '+s.pending;return}
+ let h=line('Recorded export earnings',gb(s.recordedExportGbp))+line('Supplier Home cost',gb(s.supplierHomeGbp))+line('Posted Charge Pack',gb(s.postedPackGbp));
+ h+='<table><tr><th>vs VPP</th><th>Original</th><th>Dynamic</th></tr>';
+ for(const type of ['fixed','agile']){
+ h+='<tr><td>'+(type==='fixed'?'Fixed':'Agile')+'</td>';
+ for(const x of [s[type],s['dynamic_'+type]]) h+='<td>'+(valid(x?.deltaAfterPostedPackGbp)?gb(x.deltaAfterPostedPackGbp):'Pending')+'</td>';
+ h+='</tr>'}
+ h+='</table>'+note('Positive amounts favour the simulation. Includes closing charge adjustment and posted Charge Pack credits on the VPP side. Incomplete comparisons remain pending.');
+ el('scores').innerHTML=h;
+}
+el('days').onchange=comparison;
+async function get(path){const res=await fetch('/api/'+path,{cache:'no-store'});if(!res.ok)throw Error();return res.json()}
+async function refresh(){
+ if(el('refresh').disabled)return;
+ el('refresh').disabled=true;
+ const results=await Promise.allSettled([get('live').then(live),get('strategy').then(d=>{
+ forecasts(d);scores=d.scores;const old=el('days').value;
+ el('days').replaceChildren(...scores.map(x=>new Option(day(x.day),x.day)));
+ el('days').hidden=!scores.length;if(scores.some(s=>s.day===old))el('days').value=old;comparison();
+ }),get('accounting').then(money)]);
+ const errors=results.some(r=>r.status==='rejected');
+ if(results[0].status==='rejected')el('live').textContent='Live preview unavailable';
+ el('status').textContent=errors?'Refresh incomplete · previous figures may be stale':'Updated '+time(Date.now())+' · London';
+ el('status').className=errors?'warn':'note';
+ el('refresh').disabled=false;
+}
+el('refresh').onclick=refresh;refresh();setInterval(refresh,60000);
+</script></body></html>
