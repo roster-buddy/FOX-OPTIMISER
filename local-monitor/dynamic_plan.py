@@ -1,0 +1,186 @@
+"""Advisory intraday plans. No service calls, dispatch or financial writes."""
+from datetime import datetime
+import json
+import math
+import sqlite3
+import time
+
+from overnight_target import CAPACITY, EFFICIENCY, MINIMUM, RESERVE
+from solar_report import UK, slots
+from smart_window import classify, timestamp
+
+
+def minute(t):
+    d = datetime.fromtimestamp(t, UK)
+    return d.hour*60+d.minute
+
+
+def schedule(energy, inputs, rates):
+    """Allocate remaining energy above the buffered demand and reserve trajectory."""
+    rows = inputs['rows']
+    slack, candidates = [], []
+    for i,(t,net,hold,fraction) in enumerate(rows):
+        if net < 0:
+            energy = min(CAPACITY,energy-net*EFFICIENCY)
+        elif not hold:
+            energy -= net/EFFICIENCY
+        floor = RESERVE if minute(t)<1140 else MINIMUM
+        slack.append(energy-floor)
+        if not hold and net >= 0 and rates.get(str(t),0)>0:
+            candidates.append(i)
+    sales = {}
+    for i in sorted(candidates,key=lambda j:(rates[str(rows[j][0])],j),reverse=True):
+        t,_,_,fraction = rows[i]
+        kwh = min(1.75*fraction,max(0,min(slack[i:]))*EFFICIENCY)
+        if kwh > 1e-7:
+            sales[t] = kwh
+            for j in range(i,len(rows)):
+                slack[j] -= kwh/EFFICIENCY
+    return sales
+
+
+def fresh(reading, now):
+    ts = timestamp(reading)
+    return ts is not None and -1 <= now-ts <= 1200
+
+
+def number(readings, key, now):
+    r = readings.get(key,{})
+    x = r.get('value')
+    if type(x) in (int,float) and math.isfinite(x) and fresh(r,now):
+        return x
+
+
+def power(readings,key,now):
+    value = number(readings,key,now)
+    unit = str(readings.get(key,{}).get('unit','')).lower()
+    if value is None or value < 0 or unit not in ('w','kw'):
+        return None
+    return value/1000 if unit=='w' else value
+
+
+def inputs(payload, now, demand, solar, start, blocked, buffer, import_p):
+    readings = payload['readings']
+    state,_ = classify(payload,now)
+    ev = state != 'idle'
+    sessions = payload.get('octopusSessions',{})
+    free = [e for e in sessions.get('events',[]) if e.get('status')=='joined'
+            and e.get('kind') in ('happyHour','powerUp','powerUpOrHappyHour')
+            and not sessions.get('multipleAccounts')]
+    rate = number(readings,'import_rate',now)
+    unit = str(readings.get('import_rate',{}).get('unit','')).lower()
+    if rate is not None:
+        if unit in ('gbp/kwh','£/kwh'):
+            rate *= 100
+        elif unit != 'p/kwh':
+            rate = None
+    cheap = rate is not None and rate <= import_p+.01 and minute(now)>=330
+    load,charge,discharge,grid,export = [power(readings,k,now) for k in
+                                         ('load','charge','discharge','import','export')]
+    # Proxy for residual AC solar, never an export settlement or generation reading.
+    proxy = None
+    if not ev and load and None not in (charge,discharge,grid,export):
+        proxy = max(0,load+charge+export-grid-discharge)
+    current = int(now//1800)*1800
+    baseline = {r['start']:r['loadKwh'] for r in demand['intervals']}
+    # Bound the impact of a transient appliance. Actual SOC captures past errors.
+    change = 0
+    if not ev and load is not None and load>0 and current in baseline:
+        change = max(-.1,min(.5,load/2-baseline[current]))
+    rows = []
+    for t in sorted(baseline):
+        if t+1800<=start or not 330<=minute(t)<1410:
+            continue
+        fraction = min(1,(t+1800-start)/1800)
+        expected = max(0,baseline[t]+change*max(0,1-(t-current)/3600))
+        pv = solar['halfHours'][str(t)]
+        if proxy is not None and current in baseline:
+            correction = proxy/2 - solar['halfHours'][str(current)]
+            pv = max(0,pv+max(-.25,min(.25,correction))*max(0,1-(t-current)/3600))
+        hold = (t in blocked or (ev and t <= current+1800) or (cheap and t==current)
+                or any(e['start']<(t+1800)*1000 and e['end']>t*1000 for e in free))
+        rows.append([t,(expected*(1+buffer/100)-pv)*fraction,hold,fraction])
+    joined = any(e['start']<=now*1000<e['end'] for e in free)
+    return dict(rows=rows,ev=state,cheap=cheap,joined=joined,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
+
+
+def refresh(store, payload, now):
+    from export_demo import blocked_times
+    local = datetime.fromtimestamp(now,UK)
+    day = str(local.date())
+    if not 320 <= minute(now) < 1410:
+        return dict(status='outside planning window')
+    def get(table):
+        row = store.execute('SELECT detail FROM '+table+' WHERE day=?',(day,)).fetchone()
+        return json.loads(row[0]) if row else None
+    solar,demand = get('latest'),get('demand_latest')
+    if not solar or not demand or demand['status']!='complete':
+        return dict(status='awaiting complete forecast')
+    if not 0 <= now-datetime.fromisoformat(solar['issued']).timestamp() <= 7200:
+        return dict(status='stale solar forecast')
+    row = None
+    if store.execute("SELECT 1 FROM sqlite_master WHERE name='strategy_history'").fetchone():
+        row = store.execute("SELECT plan FROM strategy_history WHERE day=? AND stage='final'",(day,)).fetchone()
+    plan = json.loads(row[0]) if row else {}
+    readings = payload['readings']
+    clocks = readings.get('ev_charge_slots',{}).get('value')
+    blocked = blocked_times(slots(local.date()),clocks)
+    def build(start):
+        return inputs(payload,now,demand,solar,start,blocked,plan.get('bufferPct',10),plan.get('importP',3.3))
+    live = build(now)
+    soc = number(readings,'soc',now)
+    summary = dict(status='preview',day=day,asOf=now,socPct=soc,ev=live['ev'],
+                   frozenPlan=bool(plan),solarIssued=solar['issued'],cheap=live['cheap'])
+    if soc is None or not 0<=soc<=100:
+        summary['status']='SOC unavailable'
+    elif minute(now)<330:
+        summary['status']='awaiting 05:30'
+    else:
+        summary['holdNow']=live['rows'][0][2]
+        summary['solarProxyKw']=live['solarProxyKw']
+        summary['joinedSessionNow']=live['joined']
+        summary['reviewCharging']=live['cheap'] or live['joined']
+        rates = {str(t):plan.get('fixedP',12) for t,_,_,_ in live['rows']}
+        for name,prices in [('fixed',rates),('agile',plan.get('agilePrices',{}))]:
+            if all(t in prices for t in rates):
+                sales = schedule(soc*CAPACITY/100,live,prices)
+                summary[name+'RemainingExportKwh'] = round(sum(sales.values()),3)
+                summary[name+'Sales'] = sales
+    with store:
+        store.execute('CREATE TABLE IF NOT EXISTS dynamic_inputs(start INTEGER PRIMARY KEY, detail TEXT)')
+        store.execute('CREATE TABLE IF NOT EXISTS dynamic_latest(id INTEGER PRIMARY KEY, detail TEXT)')
+        store.execute('INSERT OR REPLACE INTO dynamic_latest VALUES (1,?)',(json.dumps(summary),))
+        # Only information observed BEFORE the boundary can enter the later replay.
+        nxt = (int(now)//1800+1)*1800
+        if plan and nxt-now<=300 and 330<=minute(nxt)<1410:
+            store.execute('INSERT OR REPLACE INTO dynamic_inputs VALUES (?,?)',
+                          (nxt,json.dumps(build(nxt),allow_nan=False)))
+    return summary
+
+
+def update(directory, payload, now):
+    path = directory / 'solar_forecasts.sqlite3'
+    if not path.exists():
+        return dict(status='awaiting solar store')
+    with sqlite3.connect(path,timeout=.25) as store:
+        return refresh(store,payload,now)
+
+
+if __name__ == '__main__':
+    with sqlite3.connect('file:/data/solar_forecasts.sqlite3?mode=ro',uri=True) as store:
+        if not 320 <= minute(time.time()) < 1410:
+            raise SystemExit('Next daytime planning window starts at 05:20 London')
+        for _ in range(40):
+            if store.execute("SELECT 1 FROM sqlite_master WHERE name='dynamic_latest'").fetchone():
+                row = store.execute('SELECT detail FROM dynamic_latest WHERE id=1').fetchone()
+                if row and time.time()-json.loads(row[0])['asOf']<100:
+                    report = json.loads(row[0])
+                    for key,value in report.items():
+                        if key.endswith('Sales'):
+                            value = [(datetime.fromtimestamp(int(t),UK).strftime('%H:%M'),round(kwh,3))
+                                     for t,kwh in sorted(value.items())]
+                        print(key,value)
+                    break
+            time.sleep(2)
+        else:
+            print('Awaiting fresh preview. Check demand coverage and monitor logs.')

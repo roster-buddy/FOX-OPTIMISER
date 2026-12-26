@@ -95,7 +95,7 @@ def observations(db, history, times, evidence):
     return rows
 
 
-def replay(rows, opening, closing, plan, name, credit):
+def replay(rows, opening, closing, plan, name, credit, dynamic=None):
     strategy = plan[name]
     if strategy['status'] != 'modelled':
         raise Pending('plan unavailable')
@@ -112,6 +112,16 @@ def replay(rows, opening, closing, plan, name, credit):
         local = datetime.fromtimestamp(t,UK)
         if (local.hour,local.minute)==(19,0):
             at19 = energy
+        hold = t in plan['blocked']
+        sale = sales.get(t,0)
+        if dynamic is not None and not regular_cheap(t):
+            from dynamic_plan import schedule
+            data = dynamic.get(t)
+            if not data or not 0 < t-data['asOf'] <= 300 or not data['rows'] or data['rows'][0][0]!=t:
+                raise Pending('missing pre-slot dynamic input')
+            hold = data['rows'][0][2]
+            rates = prices if name=='agile' else {str(x[0]):plan['fixedP'] for x in data['rows']}
+            sale = schedule(energy,data,rates).get(t,0)
         if regular_cheap(t):
             # Idealised charging spread over remaining cheap half-hours.
             remaining = (plan['household']['trajectory'][0]['start']-t)//1800
@@ -122,10 +132,10 @@ def replay(rows, opening, closing, plan, name, credit):
             added = min(-net*EFFICIENCY,CAPACITY-energy)
             net += added/EFFICIENCY
             energy += added
-        elif not r['ev'] and t not in plan['blocked']:
+        elif not r['ev'] and not hold:
             floor = RESERVE if local.hour < 19 else MINIMUM
             available = max(0,energy-floor)*EFFICIENCY
-            delivered = min(available,net+min(sales.get(t,0),1.75))
+            delivered = min(available,net+min(sale,1.75))
             net -= delivered
             energy -= delivered/EFFICIENCY
         if net > 1e-8:
@@ -145,7 +155,7 @@ def replay(rows, opening, closing, plan, name, credit):
                 deltaAfterPostedPackGbp=income-cost-recorded+adjustment-credit)
 
 
-def score(db, history, plan, evidence):
+def score(db, history, plan, evidence, dynamic=None):
     day = date.fromisoformat(plan['day'])
     times = window(day)
     rows = observations(db,history,times,evidence)
@@ -160,6 +170,11 @@ def score(db, history, plan, evidence):
             result[name] = replay(rows,opening,closing,plan,name,credit)
         except Pending as exc:
             result[name] = dict(pending=str(exc))
+        if dynamic is not None:
+            try:
+                result['dynamic_'+name] = replay(rows,opening,closing,plan,name,credit,dynamic)
+            except Pending as exc:
+                result['dynamic_'+name] = dict(pending=str(exc))
     return result
 
 
@@ -179,7 +194,12 @@ def review(db, store, now):
         store.execute('CREATE TABLE IF NOT EXISTS vpp_scores(day TEXT PRIMARY KEY, detail TEXT)')
         for i,(day,raw) in enumerate(finished[:30]):
             try:
-                result = score(db,history,json.loads(raw),evidence)
+                w = window(date.fromisoformat(day))
+                dynamic = {}
+                if store.execute("SELECT 1 FROM sqlite_master WHERE name='dynamic_inputs'").fetchone():
+                    dynamic = {t:json.loads(detail) for t,detail in store.execute(
+                        'SELECT start,detail FROM dynamic_inputs WHERE start>=? AND start<?',(w.start,w.stop))}
+                result = score(db,history,json.loads(raw),evidence,dynamic)
             except Pending as exc:
                 result = dict(day=day,pending=str(exc))
             store.execute('INSERT OR REPLACE INTO vpp_scores VALUES (?,?)',

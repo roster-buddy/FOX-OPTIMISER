@@ -196,6 +196,12 @@ class Monitor:
                 # in the financial credit ledger.
                 result['octopusSessions']=octopus_sessions.retain(db,sessions,now)
                 result['smartChargeWindow']=smart_window.report(db,now)
+            # Planning failure must never interrupt telemetry or supplier sync.
+            try:
+                from dynamic_plan import update
+                result['dynamicPreview'] = update(self.data,result,now)
+            except Exception as exc:
+                result['dynamicPreview'] = dict(status='unavailable',reason=type(exc).__name__)
             with self.lock:
                 self.latest = result
         except Exception as exc:
@@ -285,4 +291,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
