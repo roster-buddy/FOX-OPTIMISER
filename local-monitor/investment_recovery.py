@@ -27,7 +27,7 @@ ASSUMPTIONS = [
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
     'Posted Charge Pack rewards and redeemed points are added once on their provider posting date, regardless of billing-document issuance; held or reversed credits are excluded. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
-    'All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
+    'Confirmed zero export needs no price. Unpriced positive exports are reported in kWh only. All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 
 
@@ -37,14 +37,32 @@ def covered(sample):
             sample[1] >= 1800 * MIN_COVERAGE)
 
 
+def export_rate_gbp(slot, outgoing, price):
+    """A measured zero has known zero proceeds even across tariff gaps."""
+    end = (slot + 1800) * 1000
+    if not outgoing or outgoing['end'] != end:
+        return None
+    value = outgoing['value']
+    if value is None or not math.isfinite(value) or value < 0:
+        return None
+    if value == 0:
+        return 0.0
+    if not price or price['end'] != end or price.get('pence') is None:
+        return None
+    return price['pence'] / 100 if math.isfinite(price['pence']) else None
+
+
 def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, estimate, rates, ev_observed=False, smart_observed=False, max_observed=False):
     if not covered(charge) or not covered(discharge):
         return None
     if any(row is None or row['end'] != (slot+1800)*1000
-           for row in (incoming, outgoing, price, estimate)):
+           for row in (incoming, estimate)):
         return None
     c, d = charge[0], discharge[0]
-    imp, exp, export_rate = incoming['value'], outgoing['value'], price['pence']/100
+    export_rate = export_rate_gbp(slot, outgoing, price)
+    if export_rate is None:
+        return None
+    imp, exp = incoming['value'], outgoing['value']
     home_import = estimate['homeLowKwh'] + estimate['homeStandardKwh']
     ev = estimate['evLowKwh'] + estimate['evStandardKwh']
     if not all(math.isfinite(v) for v in (imp, exp, export_rate, home_import, ev)):
@@ -116,6 +134,7 @@ def aggregate(days):
                 pendingChargePackGbp=sum(d.get('pendingChargePackGbp',0) for d in days),
                 pendingOctopointsGbp=sum(d.get('pendingOctopointsGbp',0) for d in days),
                 pendingCreditGbp=sum(d.get('pendingCreditGbp',0) for d in days),
+                unpricedExportKwh=sum(d['unpricedExportKwh'] for d in days),
                 exportIntervals=sum(d['exportIntervals'] for d in used),
                 uncertainRateIntervals=sum(d['uncertainRateIntervals'] for d in used),
                 missingRateIntervals=sum(d['missingRateIntervals'] for d in used),
@@ -162,6 +181,7 @@ def report(db, history, now, ohme_evidence=None):
             lo, hi = finance.boundary(day-timedelta(days=1)), finance.boundary(day)
             rows = []
             export_values=[]
+            unpriced_export = 0.0
             fox_count=import_count=export_count=estimate_count=0
             for t in range(lo,hi if not credit_only else lo,1800):
                 out,price=outgoing.get(t),prices.get(t)
@@ -171,8 +191,12 @@ def report(db, history, now, ohme_evidence=None):
                 import_count+=bool(incoming_row and incoming_row['end']==end_ms)
                 export_count+=bool(out and out['end']==end_ms)
                 estimate_count+=bool(estimate and estimate['end']==end_ms)
-                if out and price and out['end']==price['end']==(t+1800)*1000 and math.isfinite(out['value']) and math.isfinite(price['pence']) and out['value']>=0:
-                    export_values.append(out['value']*price['pence']/100)
+                export_rate = export_rate_gbp(t, out, price)
+                if export_rate is not None:
+                    export_values.append(out['value'] * export_rate)
+                elif (out and out['end'] == end_ms and out['value'] is not None
+                      and math.isfinite(out['value']) and out['value'] > 0):
+                    unpriced_export += out['value']
                 # Third-party AC solar: signed negative meter 2 is a candidate,
                 # not a validated PV reading. Per-slot balance gates credit.
                 m=windows['meter2'].get(t)
@@ -201,6 +225,7 @@ def report(db, history, now, ohme_evidence=None):
             uncertain=sum(r['rateUncertain'] for r in rows)
             missing=sum(r['rateMissing'] for r in rows)
             days.append(dict(day=day.isoformat(),expectedIntervals=expected,matchedIntervals=len(rows),
+                             unpricedExportKwh=unpriced_export,
                              exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
                              meterExportIntervals=export_count,supplierIntervals=estimate_count,
                              rewardCount=len(issued_lines),chargePackRewardGbp=pack,octopointsCreditGbp=points,

@@ -21,11 +21,18 @@ class RecoveryTests(unittest.TestCase):
         home=imp-ev
         low=0 if low is None else low
         return recovery.slot_value(t,sample(c),sample(d),sample(pv),sample(load),row(imp),row(exp),
-                                   dict(end=(t+1800)*1000,pence=price),
+                                   None if price is None else dict(end=(t+1800)*1000,pence=price),
                                    dict(end=(t+1800)*1000,homeLowKwh=low,homeStandardKwh=home-low,
                                         homeLowGbp=low*.033,homeStandardGbp=(home-low)*.2219,
                                         evLowKwh=ev,evStandardKwh=0),
                                    self.rates if rates is None else rates, ev_observed, smart, maximum)
+
+    def test_zero_meter_export_needs_no_price(self):
+        for price in (None, float('nan')):
+            with self.subTest(price=price):
+                self.assertAlmostEqual(self.slot(d=1, load=1, price=price)['recoveryGbp'], .2219)
+                self.assertAlmostEqual(self.slot(c=1, imp=1, low=1, price=price)['recoveryGbp'], -.033)
+                self.assertIsNone(self.slot(d=1, exp=.1, price=price))
 
     def test_bens_example_and_losses(self):
         charged=self.slot(c=5,imp=5,low=5)
@@ -171,6 +178,16 @@ class RecoveryTests(unittest.TestCase):
             self.assertFalse(day['complete'])
             self.assertAlmostEqual(day['recoveryGbp'],.2819)
             self.assertAlmostEqual(out['lifetime']['recoveryGbp'],.2819)
+            hist['tariffs']['export'].clear()
+            partial = recovery.report(db, hist, finance.boundary(self.day))
+            self.assertEqual(partial['days'][-1]['matchedIntervals'], 1)
+            self.assertEqual(partial['days'][-1]['exportIntervals'], 1)
+            self.assertAlmostEqual(partial['lifetime']['recoveryGbp'], .2219)
+            self.assertAlmostEqual(partial['months'][0]['unpricedExportKwh'], .5)
+            hist['streams']['gridExport'].clear()
+            missing = recovery.report(db, hist, finance.boundary(self.day))
+            self.assertIsNone(missing['days'][-1]['recoveryGbp'])
+            self.assertEqual(db.total_changes, before)
             self.assertAlmostEqual(out['months'][0]['recoveryGbp'],.2819)
             self.assertIsNone(out['days'][0]['recoveryGbp'])
             self.assertFalse(out['verifiedEvExclusion'])
