@@ -178,6 +178,16 @@ class RecoveryTests(unittest.TestCase):
             self.assertFalse(day['complete'])
             self.assertAlmostEqual(day['recoveryGbp'],.2819)
             self.assertAlmostEqual(out['lifetime']['recoveryGbp'],.2819)
+            smart = recovery.report(db, hist, finance.boundary(self.day), ({t}, {t}, set()))
+            self.assertEqual(smart['lifetime']['smartCheapIntervals'], 1)
+            self.assertAlmostEqual(smart['lifetime']['evExcludedKwh'], 1)
+            self.assertAlmostEqual(smart['lifetime']['recoveryGbp'], .06)
+            est['evLowKwh'] = .5
+            mismatch = recovery.report(db, hist, finance.boundary(self.day))
+            self.assertEqual(mismatch['lifetime']['importMismatchIntervals'], 1)
+            self.assertEqual(mismatch['days'][-1]['matchedIntervals'], 0)
+            self.assertAlmostEqual(mismatch['lifetime']['recoveryGbp'], .06)
+            est['evLowKwh'] = 0
             hist['tariffs']['export'].clear()
             partial = recovery.report(db, hist, finance.boundary(self.day))
             self.assertEqual(partial['days'][-1]['matchedIntervals'], 1)

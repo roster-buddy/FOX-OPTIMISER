@@ -8,7 +8,7 @@ from datetime import timedelta
 import math
 
 import financial_adapter as finance
-from battery_demo import rate_weights, home_rate
+from battery_demo import rate_weights, home_rate, reconciled_import
 from foxcloud_samples import integrate
 from tariff_policy import regular_cheap, avoidance_rate, observed_charging_slots, observed_ev_slots
 
@@ -62,13 +62,12 @@ def slot_value(slot, charge, discharge, pv, load, incoming, outgoing, price, est
     export_rate = export_rate_gbp(slot, outgoing, price)
     if export_rate is None:
         return None
-    imp, exp = incoming['value'], outgoing['value']
-    home_import = estimate['homeLowKwh'] + estimate['homeStandardKwh']
-    ev = estimate['evLowKwh'] + estimate['evStandardKwh']
-    if not all(math.isfinite(v) for v in (imp, exp, export_rate, home_import, ev)):
+    exp = outgoing['value']
+    split = reconciled_import(incoming, estimate)
+    if split is None:
         return None
-    if min(imp, exp, home_import, ev) < 0 or abs(home_import+ev-imp) > .00001:
-        return None
+    home_import, ev = split
+    imp = incoming['value']
     grid_charge = min(c, home_import)
     from_battery = min(d, exp)
     battery_site = d-from_battery
@@ -134,6 +133,7 @@ def aggregate(days):
                 pendingChargePackGbp=sum(d.get('pendingChargePackGbp',0) for d in days),
                 pendingOctopointsGbp=sum(d.get('pendingOctopointsGbp',0) for d in days),
                 pendingCreditGbp=sum(d.get('pendingCreditGbp',0) for d in days),
+                importMismatchIntervals=sum(d["importMismatchIntervals"] for d in days),
                 unpricedExportKwh=sum(d['unpricedExportKwh'] for d in days),
                 exportIntervals=sum(d['exportIntervals'] for d in used),
                 uncertainRateIntervals=sum(d['uncertainRateIntervals'] for d in used),
@@ -182,6 +182,7 @@ def report(db, history, now, ohme_evidence=None):
             rows = []
             export_values=[]
             unpriced_export = 0.0
+            mismatches = 0
             fox_count=import_count=export_count=estimate_count=0
             for t in range(lo,hi if not credit_only else lo,1800):
                 out,price=outgoing.get(t),prices.get(t)
@@ -191,6 +192,9 @@ def report(db, history, now, ohme_evidence=None):
                 import_count+=bool(incoming_row and incoming_row['end']==end_ms)
                 export_count+=bool(out and out['end']==end_ms)
                 estimate_count+=bool(estimate and estimate['end']==end_ms)
+                if (incoming_row and estimate and incoming_row['end'] == estimate['end'] == end_ms
+                        and reconciled_import(incoming_row, estimate) is None):
+                    mismatches += 1
                 export_rate = export_rate_gbp(t, out, price)
                 if export_rate is not None:
                     export_values.append(out['value'] * export_rate)
@@ -225,6 +229,7 @@ def report(db, history, now, ohme_evidence=None):
             uncertain=sum(r['rateUncertain'] for r in rows)
             missing=sum(r['rateMissing'] for r in rows)
             days.append(dict(day=day.isoformat(),expectedIntervals=expected,matchedIntervals=len(rows),
+                             importMismatchIntervals=mismatches,
                              unpricedExportKwh=unpriced_export,
                              exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
                              meterExportIntervals=export_count,supplierIntervals=estimate_count,
