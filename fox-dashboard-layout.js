@@ -106,11 +106,13 @@ function setup(){
   date.textContent=data.day?'Most recent day with readings · '+pretty(data.day):'Awaiting dated meter readings';
   for(const key of Object.keys(fields))fields[key].strong.textContent=cash(data[key]);
   fields.net.caption.textContent=(data.estimated?'Supplier estimate · ':'')+'Includes standing charge & posted credits; negative means credit';
+  grid.hidden=Object.keys(fields).every(key=>data[key]===null);
   const messages=[];
+  if(grid.hidden)messages.push('Waiting for Octopus costs.');
   if(source?.stale)messages.push('Refresh failed; displayed readings may be stale.');
   if(data.day&&data.latest!==data.day)messages.push('Latest completed date '+pretty(data.latest)+' awaiting readings.');
   if(data.day)messages.push('Meter coverage: import '+data.imports+'/'+data.expected+' · export '+data.exports+'/'+data.expected+' half-hours.');
-  messages.push('Accounting days end at 23:30 UK time. Electricity costs are separate from investment recovery.');
+  
   status.textContent=messages.join(' ');
  }
  // Move the live nodes, not copies: preserve their IDs, listeners and data.

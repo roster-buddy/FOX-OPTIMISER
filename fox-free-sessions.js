@@ -77,7 +77,8 @@ else
         if (provider.powerDownUpdatedAt) notes.push('Power Down source updated '+providerClock.format(provider.powerDownUpdatedAt)+' UK');
       }
     }
-    status.textContent=notes.join(' · ');
+    status.textContent=notes.filter(n=>!n.includes('source updated')).join(' · ');
+    document.getElementById('foxUpdates').textContent=notes.filter(n=>n.includes('source updated')).join(' · ')||'Update times unavailable';
     renderProviderDay();
   }
   function renderProviderDay() {
@@ -90,7 +91,7 @@ else
     const events=foxProviderSessionsView.forDay(provider,selected);
     if (!events.length) {
       const p=document.createElement('p');
-      p.textContent='No supplier session observation for this date. This does not prove no session was booked.';
+      p.textContent='No sessions detected for this date.';
       host.append(p);
     }
     for (const e of events) {
@@ -322,6 +323,7 @@ else
   function openDay(day) {
     if (!validDay(day)) return;
     selected = day;
+    document.getElementById('foxManual').open=false;
     const y = +day.slice(0, 4), m = +day.slice(5, 7) - 1;
     if (v4CalendarMonth.getFullYear() !== y || v4CalendarMonth.getMonth() !== m) {
       v4CalendarMonth.setFullYear(y, m, 1);
@@ -330,7 +332,7 @@ else
     setMode('day');
     message('');
     document.dispatchEvent(new CustomEvent('fox:calendar-day-selected', {detail: {day}}));
-    document.getElementById('foxSessionDayTitle').scrollIntoView({block: 'nearest'});
+    document.getElementById('foxSessionDayTitle').scrollIntoView({block: 'start'});
   }
 
   function moveDay(delta) {
@@ -432,8 +434,8 @@ else
           <button type="button" class="secondary" id="foxDayMode" aria-pressed="false">Day</button>
         </div>
       </div>
-      <p id="foxProviderSessionStatus" class="note"></p>
-      <p id="foxSessionMonthHint">Tap a calendar date above to see its hourly sessions and tick any you've opted into through Octopus.</p>
+      <details class="fox-source"><summary id="foxProviderSessionStatus"></summary><p id="foxUpdates"></p></details>
+      <p id="foxSessionMonthHint">Tap a date to see your sessions.</p>
       <div id="foxSessionDay" hidden>
         <div class="fox-session-day-toolbar">
           <button type="button" class="secondary" id="foxBackToMonth">‹ Month</button>
@@ -442,7 +444,8 @@ else
           <button type="button" class="secondary" id="foxNextDay">›</button>
         </div>
         <div id="foxProviderDaySessions"></div>
-        <label for="foxSessionType">Manual session record (separate)</label>
+        <details class="foxDisclosure" id="foxManual"><summary>Add or edit manually</summary>
+        <label for="foxSessionType">Session type</label>
         <select id="foxSessionType" class="fox-session-select">
           <option value="happy">Weekend Happy Hour — full hours</option>
           <option value="powerup">Power Up reward — half-hour periods</option>
@@ -460,6 +463,7 @@ else
         </div>
         <p id="foxSessionMessage" class="note" aria-live="polite"></p>
         <p class="note">Selections stay in this browser until Home Assistant storage is connected. They do not opt you into Octopus or change the battery or car. Clock-change days require special handling of the repeated or missing 01:00 hour.</p>
+        </details>
       </div>`;
     calendar.append(panel);
 

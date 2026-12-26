@@ -43,20 +43,52 @@ function render(){
  const report=reportFor(selected);
  const bookings=root.foxOctopusSessions?.getForDay?.(selected)||{};
  const data=summary(report,bookings);
- refs.title.textContent='Daily breakdown · '+selected;
+ refs.title.textContent='Battery payback';
  const recovery=root.FoxCalendarPnl?.getRecovery?.(selected);
  refs.card.dataset.pnl=Number.isFinite(recovery?.recoveryGbp)?(recovery.recoveryGbp>0?'profit':recovery.recoveryGbp<0?'loss':'even'):'missing';
- refs.recoveryTitle.textContent=Number.isFinite(recovery?.recoveryGbp)?(recovery.complete?'Recorded recovery · ':'Partial recorded recovery · ')+cash(recovery.recoveryGbp):'Investment recovery · awaiting readings';
- const credits=recovery?'Posted Charge Pack rewards '+cash(recovery.chargePackRewardGbp??0)+' · Posted redeemed Octopoints '+cash(recovery.octopointsCreditGbp??0)+(recovery.pendingCreditGbp?' · '+cash(recovery.pendingCreditGbp)+' awaiting issue (not counted)':''):'';
- refs.recoveryDetail.textContent=recovery?.creditOnly?credits+' · Credits only; energy accounting day not complete.':recovery&&recovery.recoveryGbp===null?credits+' · No matched energy readings.':recovery?
-  'Calculated battery to household '+recovery.batteryHouseKwh.toFixed(2)+' kWh · tariff cost avoided '+cash(recovery.batteryHouseGrossGbp)+
-  (Number.isFinite(recovery.batteryHousePeakKwh)&&Number.isFinite(recovery.batteryHouseCheapKwh)?' (peak '+recovery.batteryHousePeakKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHousePeakGbp)+'; cheap '+recovery.batteryHouseCheapKwh.toFixed(2)+' kWh / '+cash(recovery.batteryHouseCheapGbp)+')':'')+
-  ' · Separate direct solar to household (not in recovery) '+cash(recovery.solarHouseGrossGbp)+
-  ' · Total metered export '+cash(recovery.exportGbp)+
-  ' · '+credits+
-  ' · Less calculated grid charging '+recovery.gridChargeKwh.toFixed(2)+' kWh / '+cash(recovery.gridChargeCostGbp)+
-  ' · '+recovery.matchedIntervals+'/'+recovery.expectedIntervals+' matched battery half-hours; '+(recovery.exportIntervals??recovery.matchedIntervals)+' priced export intervals; '+(recovery.uncertainRateIntervals??0)+' unconfirmed or missing tariff intervals; '+(recovery.smartCheapIntervals??0)+' Ohme-confirmed extra cheap half-hours. EV-billed or observed charging household benefit excluded.':
-  'No matched battery, meter and tariff data. Actual electricity costs below remain separate.';
+ const r=recovery;
+ const priced=Number.isFinite(r?.recoveryGbp);
+ refs.recoveryTitle.textContent=priced?cash(r.recoveryGbp):'Waiting for readings';
+ refs.subtitle.textContent=r?.creditOnly?'Credits only':priced?(r.complete?'Complete':'Partial · figures may change'):'';
+ refs.rows.replaceChildren();
+ refs.recoveryDetail.replaceChildren();
+ function line(host,label,value){
+  const row=doc.createElement('div'),amount=doc.createElement('strong');
+  amount.textContent=value;
+  row.append(label,amount);
+  host.append(row);
+ }
+ const money=(label,value)=>{
+  if(Number.isFinite(value))line(refs.rows,label,cash(value));
+ };
+ if(priced&&!r.creditOnly){
+  if(r.matchedIntervals){
+   money('Saved on home electricity',r.batteryHouseGrossGbp);
+   money('Battery charging cost',-r.gridChargeCostGbp);
+  }
+  if(r.exportIntervals)money('Octopus export earnings',r.exportGbp);
+ }
+ if(r){
+  if(r.chargePackRewardGbp)money('Charge Pack',r.chargePackRewardGbp);
+  if(r.octopointsCreditGbp)money('Octopoints',r.octopointsCreditGbp);
+  if(r.pendingCreditGbp)line(refs.rows,'Pending · excluded',cash(r.pendingCreditGbp));
+  const detail=(label,value)=>line(refs.recoveryDetail,label,value);
+  if(r.matchedIntervals){
+   for(const [label,kwh,gbp] of [
+    ['Battery to home',r.batteryHouseKwh,r.batteryHouseGrossGbp],
+    ['Peak',r.batteryHousePeakKwh,r.batteryHousePeakGbp],
+    ['Off-peak',r.batteryHouseCheapKwh,r.batteryHouseCheapGbp],
+    ['Grid to battery',r.gridChargeKwh,r.gridChargeCostGbp]
+   ])if(Number.isFinite(kwh)&&Number.isFinite(gbp))detail(label,kwh.toFixed(2)+' kWh · '+cash(gbp));
+   detail('Direct solar · excluded',cash(r.solarHouseGrossGbp));
+  }
+  if(r.expectedIntervals){
+   detail('Matched half-hours',(r.matchedIntervals??0)+' / '+r.expectedIntervals);
+   detail('Priced export slots',(r.exportIntervals??0)+' / '+r.expectedIntervals);
+   detail('Unconfirmed rates',r.uncertainRateIntervals??0);
+   detail('Extra cheap slots confirmed by Ohme',r.smartCheapIntervals??0);
+  }
+ }
  const readable=value=>value==='—'?'Awaiting readings':value;
  refs.imported.textContent=readable(data.imported);
  refs.exported.textContent=readable(data.exported);
@@ -66,7 +98,8 @@ function render(){
  refs.solarGain.textContent=readable(data.solarGain);
  refs.benefitNote.textContent=data.benefitNote;
  refs.reason.textContent=data.missing;
- refs.sessions.textContent=data.sessions;
+ refs.sessions.hidden=!Object.keys(bookings).length;
+ refs.sessions.textContent=refs.sessions.hidden?'':'Manual entries · '+data.sessions;
  refs.download.disabled=!root.FoxActualReport?.csv?.(report);
  refs.download.title=refs.download.disabled?'CSV available only when recorded readings exist':'Export actual costs for '+selected;
 }
@@ -95,13 +128,16 @@ function init(){
  const card=element('section','fox-daily-breakdown');card.id='foxCalendarDailyBreakdown';
  card.setAttribute('aria-live','polite');
  const title=element('h4','','Daily breakdown');card.append(title);
- const subtitle=element('p','note','Measured costs for the accounting day ending at 23:30 UK time, not forecasts.');
- card.append(subtitle);
- const recoveryTitle=element('h4','','Investment recovery · awaiting readings');
- const recoveryDetail=element('p','note','Awaiting matched data.');
- card.append(recoveryTitle,recoveryDetail);
+ const subtitle=element('span','fox-quality');
+ const recoveryTitle=element('strong','fox-amount');
+ const rows=element('div','fox-lines');
+ const info=element('details','foxDisclosure');
+ const recoveryDetail=element('div','fox-lines');
+ info.append(element('summary','','How this adds up'),recoveryDetail,
+  element('p','note','Day ends at 23:30 UK time. Battery use is estimated. EV charging is excluded from home savings. Missing readings are skipped. Figures are rounded.'));
+ card.append(recoveryTitle,subtitle,rows,info);
  const verified=element('details','foxDisclosure');
- verified.append(element('summary','','Verified electricity bill, source details & CSV'));
+ verified.append(element('summary','','Electricity bill & CSV'));
  verified.append(element('h4','','Actual electricity bill (separate)'));
  const figures=element('div','fox-daily-figures');
  const metric=(name)=>{
@@ -139,7 +175,7 @@ function init(){
  card.append(sessions,verified);
  const toolbar=host.querySelector('.fox-session-day-toolbar');
  if(toolbar)toolbar.after(card);else host.prepend(card);
- refs={card,title,imported,exported,net,houseSaved,forceEarned,solarGain,benefitNote,reason,sessions,download,recoveryTitle,recoveryDetail};
+ refs={card,title,subtitle,rows,imported,exported,net,houseSaved,forceEarned,solarGain,benefitNote,reason,sessions,download,recoveryTitle,recoveryDetail};
  render();
 }
 doc.addEventListener('fox:calendar-day-selected',onDay);
