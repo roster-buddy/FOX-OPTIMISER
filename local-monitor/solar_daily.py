@@ -127,3 +127,6 @@ if __name__ == '__main__':
         compare(db, store, demand, buffer_pct=float(os.getenv("FOX_DEMO_BUFFER_PCT", "10")))
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
         print('Demand or export demo unavailable:', type(exc).__name__)
+    if clock().hour in (11, 19):
+        from vpp_comparison import review
+        review(db, store, clock().timestamp())

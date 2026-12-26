@@ -2,7 +2,8 @@
 import json
 import math
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from vpp_comparison import freeze, window
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -108,11 +109,16 @@ def compare(db, store, demand, buffer_pct=10, import_p=3.3, fixed_p=12, region='
     print('Expected solar | load buffer %',buffer_pct,'| household target %',plan['target0530Pct'])
     result = dict(day=demand['day'],issued=demand['issued'],household=plan,bufferPct=buffer_pct,
                   importP=import_p,fixedP=fixed_p,region=region,evVerified=False,blocked=sorted(blocked))
-    try:
-        prices = agile_prices(times,region)
-    except (OSError,ValueError,KeyError,TypeError) as exc:
-        print('Agile request failed',type(exc).__name__)
-        prices = {}
+    prices = {}
+    if datetime.fromisoformat(demand['issued']).astimezone(UK).hour >= 16:
+        try:
+            prices = agile_prices(window(date.fromisoformat(demand['day'])),region)
+        except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+            print('Agile request failed',type(exc).__name__)
+    else:
+        print('Agile checks start at 16:00 London')
+    result['agilePrices'] = {str(t):p for t,p in prices.items()}
+    prices = {t:prices[t] for t in times if t in prices}
     for name, tariff in [('fixed',{t:fixed_p for t in times}),('agile',prices)]:
         p = allocate(plan,rows,tariff,blocked,import_p)
         result[name] = p
@@ -127,3 +133,4 @@ def compare(db, store, demand, buffer_pct=10, import_p=3.3, fixed_p=12, region='
         store.execute('CREATE TABLE IF NOT EXISTS export_demo(day TEXT PRIMARY KEY, detail TEXT)')
         store.execute('INSERT OR REPLACE INTO export_demo VALUES (?,?)',
                       (demand['day'],json.dumps(result,allow_nan=False)))
+    freeze(store,result,datetime.now(UK))
