@@ -281,14 +281,32 @@ class EarlyDailyTests(unittest.TestCase):
         rates = {(key, 'Low'): .04, (key, 'Standard'): .25}
         history = dict(foxcloudDaily=[
             dict(day=key, metric=k, kwh=v) for k, v in
-            [('charge', 10), ('discharge', 8), ('export', 5), ('generation', 25)]])
+            [('charge', 10), ('discharge', 8), ('export', 7), ('generation', 25)]])
+        slots = range(finance.civil_start(day), finance.civil_start(day) + 86400, 1800)
+        def meter(kwh):
+            return [dict(start=t*1000, end=(t+1800)*1000, measured=True, value=kwh/48)
+                    for t in slots]
+        history['streams'] = dict(gridImport=meter(12), gridExport=meter(5))
+        history['supplierEstimates'] = [
+            dict(start=t*1000, end=(t+1800)*1000, homeLowKwh=6/48, homeStandardKwh=2/48,
+                 evLowKwh=4/48, evStandardKwh=0, homeLowGbp=.24/48, homeStandardGbp=.5/48,
+                 evLowGbp=.2/48, evStandardGbp=0, standingGbp=None, gbp=.94/48)
+            for t in slots]
         start = finance.civil_start(day + timedelta(days=1))
         out = recovery.early_daily_scenario(history, start, self.today, rates)
         self.assertEqual(out['expectedDays'], 1)
-        self.assertAlmostEqual(out['pricedSubtotalGbp'], .35)
+        self.assertAlmostEqual(out['pricedSubtotalGbp'], .01)
         missing = recovery.early_daily_scenario(history, start, self.today, {})
         self.assertIsNone(missing['pricedSubtotalGbp'])
         self.assertEqual(missing['pricedDays'], 0)
+        self.assertAlmostEqual(out['days'][0]['gridChargeKwh'], 8)
+        self.assertAlmostEqual(out['days'][0]['meterExportKwh'], 5)
+        history['supplierEstimates'][0]['evLowKwh'] = 0
+        bad = recovery.early_daily_scenario(history, start, self.today, rates)
+        self.assertIsNone(bad['pricedSubtotalGbp'])
+        history['streams']['gridExport'].pop()
+        gap = recovery.early_daily_scenario(history, start, self.today, rates)
+        self.assertEqual(gap['days'][0]['reason'], 'incomplete_meter_day')
         self.assertIsNone(recovery.early_daily_scenario(history, None, self.today, rates))
 
     today = date(2026, 12, 26)
