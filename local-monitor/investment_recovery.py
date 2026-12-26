@@ -223,15 +223,15 @@ def charging_audit(start, end, estimates, imports, discharge, evidence):
     """Replay a full-slot discharge pause. No SOC carry-forward or cash credit."""
     active, smart, maximum = evidence
     rows = []
+    overnight = []
     rejected = 0
     for t in range(start, end, 1800):
-        if regular_cheap(t):
-            continue
+        night = regular_cheap(t)
         est, meter = estimates.get(t), imports.get(t)
         if est is not None and (not meter or any(
                 r.get('start') != t*1000 or r.get('end') != (t+1800)*1000
                 for r in (est, meter)) or reconciled_import(meter, est) is None):
-            rejected += 1
+            rejected += int(not night)
             est = None
         low, standard, home = (est[k] if est else None for k in
                                ('evLowKwh', 'evStandardKwh', 'homeLowKwh'))
@@ -243,21 +243,38 @@ def charging_audit(start, end, estimates, imports, discharge, evidence):
             band = 'mixed' if est['homeStandardKwh'] else 'low'
         elif est and est['homeStandardKwh']:
             band = 'standard'
-        # A discounted car alone does not establish a discounted house.
-        # Missing Home usage can be supported by active Smart evidence.
-        pause = (t not in maximum and not standard and
-                 ((band == 'low' and (low or t in active or observed)) or
-                  (band == 'unknown' and observed)))
+        # Preserve the original daytime rule for a like-for-like comparison.
+        previous = (not night and t not in maximum and not standard and
+                    ((band == 'low' and (low or t in active or observed)) or
+                     (band == 'unknown' and observed)))
+        # Mode selection and a cheap Home band alone do not imply charging.
+        pause = bool(low or standard or t in active or observed)
+        if night and not pause:
+            continue
+        target = overnight if night else rows
         sample = discharge.get(t)
-        rows.append(dict(start=t*1000, homeBand=band, homeLowKwh=home,
+        target.append(dict(start=t*1000, homeBand=band, homeLowKwh=home,
                          evLowKwh=low, evStandardKwh=standard,
                          evStandardGbp=est.get('evStandardGbp') if est else None,
                          ohmeSmart=observed, maxMode=t in maximum,
                          dischargeKwh=sample[0] if covered(sample) else None,
-                         simulatePause=bool(pause)))
+                         previousPause=bool(previous), simulatePause=pause,
+                         simulatedBatteryExportKwh=0 if pause else None,
+                         simulatedDischargeKwh=0 if pause else None,
+                         reviewHomeCharging=pause and band == 'low'))
     candidates = [r for r in rows if r['simulatePause']]
     known = [r['dischargeKwh'] for r in candidates if r['dischargeKwh'] is not None]
-    return dict(outsideOvernight=rows, rejectedSupplierIntervals=rejected,
+    extra = [r for r in candidates if not r['previousPause']]
+    def subtotal(group):
+        values = [r['dischargeKwh'] for r in group if r['dischargeKwh'] is not None]
+        return sum(values) if values else None
+
+    return dict(outsideOvernight=rows,
+                additionalPauseIntervals=len(extra),
+                additionalCoveredDischargeKwh=subtotal(extra),
+                overnightPauseIntervals=len(overnight),
+                overnightCoveredIntervals=sum(r['dischargeKwh'] is not None for r in overnight),
+                overnightCoveredDischargeKwh=subtotal(overnight), rejectedSupplierIntervals=rejected,
                 homeLowIntervals=sum(bool(r['homeLowKwh']) for r in rows),
                 evLowIntervals=sum(bool(r['evLowKwh']) for r in rows),
                 evLowWithoutHomeLowIntervals=sum(bool(r['evLowKwh']) and not r['homeLowKwh'] for r in rows),
