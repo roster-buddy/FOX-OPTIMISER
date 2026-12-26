@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grid export monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08121f;color:#edf5ff;font:17px/1.5 system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1000px;margin:auto;padding:24px 16px}a{color:#81efcf}h1,h2,p{margin:12px 0}h1{font-size:clamp(26px,4vw,36px)}h2{font-size:21px}
+section,article{background:#122338;border:1px solid #314864;border-radius:16px;padding:18px;margin:12px 0}
+header,.bar,.line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+button,select{border:1px solid #44607d;border-radius:10px;font:inherit;font-weight:600;background:#203953;color:inherit;min-height:46px;padding:8px 12px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}small,summary,p{color:#c1d3e7;font-size:16px}summary{cursor:pointer;padding:12px 0}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{margin:0}strong{display:block;font-size:28px;color:#83efd0}
+.hot,.flag strong,#error{color:#ffbf99}.flag{background:#392731;border-color:#a55847}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:16px 0;text-align:center}
+#cal button{padding:5px;min-height:66px}#cal span{display:block;font-size:15px}button[aria-pressed=true]{outline:3px solid #81efcf}
+.line{border-top:1px solid #37506a;padding:14px 0}.line small{width:100%}
+@media(max-width:570px){main{padding:14px 8px}section,article{padding:12px}#cal{gap:4px}#cal button{padding:0;min-width:0}#cal span{font-size:13px}#cards{grid-template-columns:1fr}}
+</style>
+<main>
+<header><a href="/">‹ Daily costs</a><small>Read only · UK time</small></header>
+<h1>Grid export monitor</h1>
+<section id="live" role="status">Checking the latest Fox reading…</section>
+<div class="bar"><h2 id="heading">Monthly summary</h2><select aria-label="Month" id="month"></select></div>
+<p id="error" role="alert"></p>
+<div id="cards"></div>
+<section>
+<div class="bar"><b>Days above <span id="limit"></span></b><button id="peak">Latest flagged day</button></div>
+<div id="cal"></div>
+<small>Orange shows readings above the limit. F = Fox samples. O = Octopus half-hours. A dash means no data.</small>
+</section>
+<section><h2 id="date"></h2><div id="list"></div></section>
+<button id="csv" disabled>Download all flagged readings · CSV</button>
+<details><summary>What the readings tell you</summary>
+<p>Fox samples grid power at individual times. Octopus averages use exported energy over 30 minutes. Either can miss brief peaks. Counts can overlap and do not measure duration.</p>
+<p>Days run midnight to midnight. Solar uses signed Meter 2. Battery discharge can also supply your home. Neither proves who requested export.</p>
+<p>The alert works while this page is open. Live readings refresh every minute and history every five minutes. This page cannot restrict export.</p></details>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+let data,chosen,latest
+const days=()=>Object.keys(data.days).sort()
+const fmt=n=>Number.isFinite(n)?n.toFixed(3)+' kW':'—'
+const dateLabel=(key,opts)=>new Date(key+'T12:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',...opts})
+const flagged=k=>data.days[k].foxHigh+data.days[k].meterHigh>0
+function draw(){
+ const m=el('month').value
+ if(!m)return
+ const keys=days().filter(k=>k.startsWith(m))
+ if(!keys.includes(chosen))chosen=keys.filter(flagged).at(-1)||keys.at(-1)
+ el('cards').innerHTML=['meter','fox'].map((s,i)=>{
+  const sum=f=>keys.reduce((a,k)=>a+data.days[k][s+f],0)
+  const peak=Math.max(...keys.map(k=>data.days[k][s+'Peak']??-Infinity))
+  return '<article>'+(i?'Fox samples':'Octopus half-hours')+'<strong>'+sum('High')+' / '+sum('')+'</strong>above limit · peak '+fmt(peak)+'</article>'
+ }).join('')
+ const cal=el('cal')
+ cal.replaceChildren(...Array.from('MTWTFSS',x=>{const n=document.createElement('b');n.textContent=x;return n}))
+ const first=new Date(m+'-01T12:00Z')
+ const count=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate()
+ for(let i=1;i<=count;i++){
+  const key=m+'-'+String(i).padStart(2,'0'),d=data.days[key],b=document.createElement('button')
+  if(i===1)b.style.gridColumn=1+(first.getUTCDay()+6)%7
+  b.disabled=!d
+  b.setAttribute('aria-pressed',key===chosen)
+  b.textContent=i
+  const tag=document.createElement('span')
+  tag.textContent=!d?'—':flagged(key)?[d.foxHigh?'F':'',d.meterHigh?'O':''].join(' '):'·'
+  if(d&&flagged(key))b.className='flag hot'
+  b.append(tag)
+  b.onclick=()=>{chosen=key;draw();el('date').scrollIntoView({block:'nearest'})}
+  cal.append(b)
+ }
+ const d=data.days[chosen]
+ el('date').textContent=dateLabel(chosen,{dateStyle:'full'})
+ const rows=data.rows.filter(r=>r.time.startsWith(chosen))
+ el('list').innerHTML='<p>Octopus · '+d.meter+' slots · peak '+fmt(d.meterPeak)+'</p><p>Fox · '+d.fox+' samples · peak '+fmt(d.foxPeak)+'</p>'+
+ (d.credit?'<p>Charge Pack credit posted on this date. Dispatch time unknown.</p>':'')+
+ (rows.map(r=>'<div class="line"><b>'+r.time.slice(11,19)+(r.time.endsWith('+01:00')?' BST':' GMT')+' · '+(r.source==='fox'?'Fox':'Octopus average')+'</b><b class="hot">'+fmt(r.kw)+'</b><small>'+
+ (r.source==='meter'?r.slotKwh.toFixed(3)+' kWh exported in 30 minutes':'Battery discharge '+fmt(r.discharge)+' · Solar '+fmt(r.solar)+' · Home '+fmt(r.load))+'</small></div>').join('')||'No flags in available readings.')
+}
+el('month').onchange=draw
+el('peak').onclick=()=>{chosen=latest;el('month').value=chosen.slice(0,7);draw()}
+el('csv').onclick=()=>{
+ const lines=['UK_time_with_offset,source,grid_export_kW,limit_kW,Octopus_slot_kWh_repeated_for_context,discharge_kW,solar_proxy_kW,load_kW,SOC_percent,credit_posted_on_date']
+ for(const r of data.rows)lines.push([r.time,r.source==='fox'?'Fox_sample':'Octopus_30min_average',r.kw,data.limit,r.slotKwh,r.discharge,r.solar,r.load,r.soc,r.credit].join(','))
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ a.download='fox-export-readings.csv';document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+async function fetchJSON(path){
+ const res=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(15000)})
+ if(!res.ok)throw Error()
+ return res.json()
+}
+async function live(){
+ const box=el('live')
+ box.className=''
+ try{
+  const result=await fetchJSON('/api/live'),r=result.readings.export
+  const t=Date.parse(r.last_reported||r.last_updated),age=Date.now()-t
+  const kw=r.unit==='W'?r.value/1000:r.value
+  if(!result.connected||!Number.isFinite(r.value)||!['W','kW'].includes(r.unit)||!Number.isFinite(age)||age<0||kw<0)throw Error()
+  const limit=data?.limit??3.5,high=kw>limit,old=age>600000
+  box.className=high?'flag':''
+  box.innerHTML=(old?'Stale reading':'Latest Fox export')+' · '+Math.floor(age/60000)+' min ago<strong>'+fmt(kw)+' / '+limit+' kW</strong>'+(high?'Above limit at the time of this reading':'')
+ }catch{box.textContent='Live export unavailable'}
+}
+async function historyLoad(){
+ try{
+  const result=await fetchJSON('/api/exports')
+  result.rows.sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))
+  data=result
+  const select=el('month'),prev=select.value
+  latest=days().filter(flagged).at(-1)
+  el('peak').disabled=!latest
+  el('csv').disabled=!data.rows.length
+  el('limit').textContent=data.limit+' kW'
+  select.replaceChildren(...Array.from(new Set(days().reverse().map(k=>k.slice(0,7))),m=>new Option(dateLabel(m+'-01',{month:'long',year:'numeric'}),m)))
+  if(days().some(k=>k.startsWith(prev))&&prev)select.value=prev
+  el('error').textContent=days().length?'':'No historical readings yet'
+  if(!days().length)for(const id of ['cards','list','date','cal'])el(id).replaceChildren()
+  draw()
+ }catch{el('error').textContent='History refresh failed. Displayed history may be out of date.'}
+}
+live();historyLoad();setInterval(historyLoad,300000);setInterval(live,60000)
+</script></html>

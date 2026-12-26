@@ -118,9 +118,13 @@ class Tests(unittest.TestCase):
             origin = 'http://127.0.0.1:'+str(http.server_port)
             headers = {'Authorization': 'Basic '+base64.b64encode(b'fox:test-password').decode()}
             try:
-                for endpoint in ['/api/live', '/api/accounting','/api/strategy','/strategy']:
+                for endpoint in ['/api/live', '/api/accounting','/api/strategy','/strategy','/exports','/api/exports']:
                     with self.assertRaises(HTTPError) as error: urlopen(origin+endpoint)
                     self.assertEqual(error.exception.code, 401)
+                with urlopen(Request(origin+'/api/exports',headers=headers)) as response:
+                    self.assertEqual(json.load(response)['rows'],[])
+                with urlopen(Request(origin+'/exports',headers=headers)) as response:
+                    self.assertIn(b'Grid export monitor',response.read())
                 with urlopen(Request(origin+'/strategy',headers=headers)) as response:
                     self.assertIn(b'Battery strategy',response.read())
                 with urlopen(Request(origin+'/api/strategy',headers=headers)) as response:
