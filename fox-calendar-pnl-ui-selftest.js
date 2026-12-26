@@ -37,7 +37,7 @@ ctx.window.FoxCalendarPnl.setRecovery({quality:'recorded_system_recovery',days:[
  complete:false,recoveryGbp:1.25,batteryHouseGrossGbp:0,solarHouseGrossGbp:0,exportGbp:0,gridChargeCostGbp:0
 }]});
 assert.equal(cell.children[1].textContent,'~+£1.25');
-assert.match(nodes.foxCalendarMonthPnl.children[2].textContent,/Charge Pack rewards £1.25/);
+assert.match(nodes.foxCalendarMonthPnl.children[2].children[1].textContent,/Charge Pack rewards £1.25/);
 ctx.window.FoxCalendarPnl.setRecovery({quality:'recorded_system_recovery',days:[{
  day:'2026-10-25',matchedIntervals:0,exportIntervals:0,rewardCount:0,chargePackRewardGbp:0,
  pendingCreditGbp:2.18,pendingOctopointsGbp:2.18,pendingCreditCount:1,creditOnly:true,
@@ -45,7 +45,7 @@ ctx.window.FoxCalendarPnl.setRecovery({quality:'recorded_system_recovery',days:[
 }]});
 assert.equal(cell.dataset.pnl,'missing');
 assert.equal(cell.children[1].textContent,'Credits awaiting issue');
-assert.match(nodes.foxCalendarMonthPnl.children[2].textContent,/Awaiting issue \(not counted\): £2.18/);
+assert.match(nodes.foxCalendarMonthPnl.children[2].children[1].textContent,/Awaiting issue \(not counted\): £2.18/);
 assert.match(nodes.foxCalendarMonthPnl.children[0].textContent,/awaiting readings/);
 ctx.window.FoxCalendarPnl.setRecovery({quality:'estimated_system_recovery',days:[{
  day:'2026-10-25',rewardCount:1,recoveryGbp:2.18,batteryHouseGrossGbp:0,solarHouseGrossGbp:0,exportGbp:0,gridChargeCostGbp:0

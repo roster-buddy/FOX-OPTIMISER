@@ -271,3 +271,34 @@ button{min-height:44px}button:disabled{opacity:.45;cursor:default}input,select{f
 #foxLocalMonitorDetails{overflow-wrap:anywhere}
 #foxLocalMonitorDetails [data-finance]{overflow-x:auto}
 @media(max-width:700px){.fox-daily-cost-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fox-daily-cost-tile{padding:11px}#foxBatteryPayback .fox-payback-headline strong{font-size:clamp(19px,5.5vw,29px)}}
+
+/* Keep the selected day separate from the latest available bill. */
+main:has(#foxSessionDay:not([hidden])) #foxDailyCosts,
+#foxDailyCosts .fox-daily-cost-grid[hidden],
+#foxSessionMonthHint,#foxBackToMonth {display:none!important}
+#v4Calendar:has(#foxSessionDay:not([hidden])) > h3,
+#foxSessionsV3 > hr {display:none}
+#foxSessionDayTitle {text-align:center;font-size:clamp(17px,2vw,22px);scroll-margin-top:105px}
+#foxSessionsV3 button {min-width:44px;min-height:44px}
+#foxSessionsV3 .note,#foxSessionsV3 summary,#foxDailyCosts .note,
+#foxDailyCosts small,#foxCalendarMonthPnl p,#foxCalendarExplanation,#foxCalendarLegend,
+#foxProviderSessionStatus,#foxProviderDaySessions,#foxCalendarDailyBreakdown .fox-daily-sessions
+{font-size:1rem;line-height:1.55}
+#foxCalendarMonthPnl .fox-month-benefits {white-space:pre-line;line-height:1.9}
+#foxSessionsV3 .fox-source {margin:14px 0}
+#foxSessionsV3 summary {cursor:pointer;padding-block:14px}
+#foxCalendarDailyBreakdown {padding:clamp(14px,3vw,30px)}
+#foxCalendarDailyBreakdown h4 {font-size:20px}
+.fox-amount {display:block;font-size:clamp(28px,4vw,42px);font-variant-numeric:tabular-nums}
+[data-pnl=profit] .fox-amount {color:#84edcd}
+[data-pnl=loss] .fox-amount {color:#ffacb9}
+.fox-quality {display:block;color:#ffda96;margin:6px 0 18px;font-size:16px}
+.fox-lines>div {display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 16px;padding:15px 0;border-top:1px solid #354963;font-size:18px;line-height:1.4}
+.fox-lines strong {font-variant-numeric:tabular-nums;margin-left:auto}
+#foxProviderDaySessions .fox-session-summary-line {padding:14px 0;font-size:17px}
+#foxManual {margin:18px 0}
+@media(max-width:600px){
+ #foxSessionsV3 .fox-session-day-toolbar {flex-wrap:nowrap;gap:6px}
+ #foxSessionsV3 #foxSessionDayTitle {min-width:0}
+ #foxCalendarDailyBreakdown .fox-daily-figures {grid-template-columns:1fr}
+}

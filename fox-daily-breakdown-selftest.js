@@ -49,3 +49,26 @@ const incremental=summary.summary({solarStorage:{available:true,value:.1212416}}
 assert.equal(incremental.solarGain,'£0.12');
 assert.equal(summary.summary({},{}).solarGain,'—');
 console.log('DAILY BREAKDOWN PASS: recorded-only green/red/neutral, missing-data and calendar sessions');
+
+{
+ const events={};
+ const element=()=>({children:[],dataset:{},append(...nodes){this.children.push(...nodes);},
+  replaceChildren(){this.children=[];},setAttribute(){},addEventListener(){}});
+ let card,record;
+ const host={querySelector:()=>null,prepend(node){card=node;}};
+ const document={createElement:element,getElementById:id=>id==='foxSessionDay'?host:null,
+  addEventListener(type,fn){events[type]=fn;}};
+ const window={document,FoxCalendarPnl:{getRecovery:()=>record}};
+ require('node:vm').runInNewContext(require('node:fs').readFileSync('fox-daily-breakdown.js','utf8'),{window});
+ const select=day=>events['fox:calendar-day-selected']({detail:{day}});
+ record={recoveryGbp:1.54,matchedIntervals:48,expectedIntervals:48,exportIntervals:48,
+  batteryHouseGrossGbp:1.8,gridChargeCostGbp:.28,exportGbp:.01,solarHouseGrossGbp:.08};
+ select('2026-12-24');
+ assert.equal(card.children[1].textContent,'£1.54');
+ assert.match(card.children[2].textContent,/Partial/);
+ assert.deepEqual(card.children[3].children.map(row=>row.children[1].textContent),['£1.80','−£0.28','£0.01']);
+ record=null;
+ select('2026-12-25');
+ assert.equal(card.children[3].children.length,0);
+ assert.equal(card.children[1].textContent,'Waiting for readings');
+}

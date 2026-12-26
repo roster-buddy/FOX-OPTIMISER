@@ -64,20 +64,26 @@ function render(){
  const year=v4CalendarMonth.getFullYear(),month=v4CalendarMonth.getMonth();
  const s=recoverySummary(recovery,year,month);
  summary.className='fox-month-pnl '+state(s.net);
+ const expanded=summary.children[2]?.open;
  summary.replaceChildren();
  const title=document.createElement('strong');
  title.textContent=s.net===null?'Recorded investment recovery · awaiting readings':'Recorded investment recovery · '+cash(s.net);
  summary.append(title);
  const detail=document.createElement('p');
  detail.textContent=s.count===0?'No matched battery, meter, tariff or reward records yet.':
-  s.count+' of '+s.days+' days with recorded results · '+s.complete+' fully matched. Missing intervals are excluded; partial totals may omit costs or benefits. Calculated battery allocations and historical tariff assumptions are not verified meter flows.';
+  s.count+' of '+s.days+' days · '+s.complete+' fully matched'+(s.complete<s.count?' · Partial total':'')+'';
  summary.append(detail);
  if(s.count||s.pending){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
   extra.textContent=s.count?'Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
    ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Posted redeemed Octopoints '+cash(s.points)+'.':'';
   if(s.pending)extra.textContent+=' Awaiting issue (not counted): '+cash(s.pending)+' · Charge Pack '+cash(s.pendingPack)+' · Octopoints '+cash(s.pendingPoints)+'.';
-  summary.append(extra);
+  extra.textContent=extra.textContent.split(' · ').join('\n');
+  const details=document.createElement('details'),label=document.createElement('summary');
+  label.textContent='Monthly breakdown'+(s.pending?' · pending credits':'');
+  details.open=!!expanded;
+  details.append(label,extra);
+  summary.append(details);
  }
  const offset=(new Date(year,month,1).getDay()+6)%7;
  for(let day=1;day<=s.days;day++){
@@ -96,11 +102,11 @@ function setup(){
  const calendar=document.getElementById('v4Calendar');if(!calendar)return;
  calendar.querySelector('h3').textContent='Investment recovery & Happy Hours';
  for(const p of Array.from(calendar.children).filter(x=>x.tagName==='P'))p.remove();
- const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Select a date to view recorded investment recovery or record Octopus sessions. Electricity bills are separate. Accounting days end at 23:30 UK time';
+ const intro=document.createElement('p');intro.id='foxCalendarExplanation';intro.className='note';intro.textContent='Tap a day for savings and Octopus sessions.';
  calendar.querySelector('h3').after(intro);
  const summary=document.createElement('div');summary.id='foxCalendarMonthPnl';summary.setAttribute('aria-live','polite');
  const grid=document.getElementById('v4CalendarGrid');grid.before(summary);
- const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green: recorded recovery · Red: recorded loss · ~ incomplete or unconfirmed data · Awaiting readings: no matched data. Tap a date for the breakdown or Happy Hours.';grid.after(legend);
+ const legend=document.createElement('p');legend.id='foxCalendarLegend';legend.className='note';legend.textContent='Green = gain · Red = loss · ~ = partial';grid.after(legend);
  const actual=document.getElementById('foxActualCosts');if(actual&&actual.parentElement===calendar.parentElement)actual.before(calendar);
  const original=v4RenderCalendar;
  v4RenderCalendar=function(...args){original(...args);render();};
