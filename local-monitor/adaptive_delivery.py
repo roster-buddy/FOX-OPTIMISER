@@ -58,14 +58,13 @@ def score(rows):
             yield abs(base-kwh),abs(adaptive-kwh),mode
 
 
-def run(db,now,archive=None):
+def evenings(db,now,archive=None):
     streams=accounting.read(db)['streams']
     imp,exp=(meter(streams[k]) for k in ('gridImport','gridExport'))
     series={k:[] for k in ('soc','charge','discharge','load','meter2','import','export')}
     for t,k,v in db.execute('SELECT time,metric,value FROM foxcloud_samples ORDER BY time'):
         if k in series and accounting.number(v):
             series[k].append((t,v))
-    rows=[]
     days=sorted({finance.london_date(t) for t in imp if t<now})
     for day in days:
         end=finance.boundary(day)
@@ -77,7 +76,11 @@ def run(db,now,archive=None):
             temp=temperature(db,start)
             if temp is None and archive:
                 temp=next((v for t,v in archive if start-900<=t<=start),None)
-            rows.append((r['startPct'],r['endPct'],temp,r['siteNet']))
+            yield day,(r['startPct'],r['endPct'],temp,r['siteNet'])
+
+
+def run(db,now,archive=None):
+    rows=[row for _,row in evenings(db,now,archive)]
     print('15:30–23:30 UK | eligible evenings',len(rows),'with opening temperature',sum(r[2] is not None for r in rows))
     errors=list(score(rows))
     print('Earlier evenings only | known SOC endpoints | mean absolute error kWh')
