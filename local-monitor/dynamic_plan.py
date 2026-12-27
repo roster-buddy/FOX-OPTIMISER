@@ -115,6 +115,7 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p, *, ass
     if not ev and load is not None and load>0 and current in baseline:
         change = max(-.1,min(.5,load/2-baseline[current]))
     rows = []
+    home = sun = 0.0
     for t in sorted(baseline):
         if t+1800<=start or not 330<=minute(t)<1410:
             continue
@@ -126,9 +127,23 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p, *, ass
             pv = max(0,pv+max(-.25,min(.25,correction))*max(0,1-(t-current)/3600))
         hold = (t in blocked or (ev and t <= current+1800) or (cheap and t==current)
                 or any(e['start']<(t+1800)*1000 and e['end']>t*1000 for e in free))
+        home += expected*fraction
+        sun += pv*fraction
         rows.append([t,(expected*(1+buffer/100)-pv)*fraction,hold,fraction])
     joined = any(e['start']<=now*1000<e['end'] for e in free)
-    return dict(rows=rows,importP=import_p,ev=state,cheap=cheap,joined=joined,chargeZeroInferred=zero_inferred,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
+    return dict(rows=rows,homeKwh=home,solarKwh=sun,importP=import_p,ev=state,cheap=cheap,joined=joined,chargeZeroInferred=zero_inferred,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
+
+
+def closing(soc, rows, sales):
+    energy = soc*CAPACITY/100
+    for t,net,hold,fraction in rows:
+        if net < 0:
+            energy = min(CAPACITY,energy-net*EFFICIENCY)
+        elif not hold:
+            floor = RESERVE if minute(t)<1140 else MINIMUM
+            available = max(0,energy-floor)*EFFICIENCY
+            energy -= min(available,2.5*fraction,net+sales.get(t,0))/EFFICIENCY
+    return 100*energy/CAPACITY
 
 
 def refresh(store, payload, now):
@@ -172,6 +187,8 @@ def refresh(store, payload, now):
         summary['holdNow']=live['rows'][0][2]
         summary['exportBreakEvenP']=round(live['importP']/EFFICIENCY**2,4)
         summary['target2330Pct']=5
+        summary.update(homeKwh=live['homeKwh'],solarKwh=live['solarKwh'],
+                       capacityKwh=CAPACITY,chargeEfficiency=EFFICIENCY)
         summary['solarProxyKw']=live['solarProxyKw']
         summary['chargeZeroInferred']=live['chargeZeroInferred']
         summary['evPrecaution']=live['ev']=='unknown'
@@ -194,6 +211,8 @@ def refresh(store, payload, now):
                 sales = schedule(soc*CAPACITY/100,live,prices)
                 summary[name+'RemainingExportKwh'] = round(sum(sales.values()),3)
                 summary[name+'Sales'] = sales
+                summary[name+'ClosingPct']=closing(soc,live['rows'],sales)
+                summary[name+'IncomeGbp']=sum(v*prices[str(t)] for t,v in sales.items())/100
     with store:
         store.execute('CREATE TABLE IF NOT EXISTS dynamic_inputs(start INTEGER PRIMARY KEY, detail TEXT)')
         store.execute('CREATE TABLE IF NOT EXISTS dynamic_latest(id INTEGER PRIMARY KEY, detail TEXT)')
