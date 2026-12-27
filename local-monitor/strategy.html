@@ -14,7 +14,7 @@
 <section class="card single" id="plans"></section>
 <section class="card" id="money">Loading recovery…</section>
 <section class="card"><div class="row"><h2>VPP comparison</h2><select aria-label="Comparison date" id="days"></select></div><div id="scores"></div></section>
-</div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Refreshing every minute.</p>
+</div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Live display refreshes every 15 seconds; forecasts and history refresh every minute.</p>
 <details><summary>Refresh history</summary><p id="interruptions" class="note">No interruptions observed in this tab.</p></details>
 <div id="updatePanel"></div></main><script>
 'use strict';
@@ -170,11 +170,17 @@ async function get(path){
  try{const res=await fetch('/api/'+path,{cache:'no-store',signal:controller.signal});if(!res.ok)throw Error();return await res.json()}
  finally{clearTimeout(timer)}
 }
+let liveRequest=null,historyBusy=false;
+function refreshLive(){
+ if(liveRequest)return liveRequest;
+ liveRequest=get('live').then(data=>{live(data);el('status').textContent='Battery checked '+time(Date.now())+' · London';el('status').className='note';}).catch(err=>{live({failed:true});el('status').textContent='Live refresh failed · retrying';el('status').className='warn';throw err}).finally(()=>{liveRequest=null});
+ return liveRequest;
+}
 async function refresh(){
- if(el('refresh').disabled)return;
- el('refresh').disabled=true;
- preview=null;
- const getLive=get('live').then(data=>{live(data);el('status').textContent='Battery checked · loading forecasts and history…'}).catch(err=>{live({failed:true});throw err});
+ const getLive=refreshLive();
+ if(historyBusy){await getLive.catch(()=>{});return;}
+ historyBusy=true;
+
  const getStrategy=get('strategy');
  const results=await Promise.allSettled([getLive,getStrategy.then(async d=>{
  await getLive.catch(()=>{});
@@ -187,7 +193,7 @@ async function refresh(){
  if(results[1].status==='rejected')el('plans').textContent='Overnight estimate unavailable. Refresh to retry.';
  el('status').textContent=errors?'Refresh incomplete · previous figures may be stale':'Updated '+time(Date.now())+' · London';
  el('status').className=errors?'warn':'note';
- el('refresh').disabled=false;
+ historyBusy=false;
 }
-el('refresh').onclick=refresh;refresh();setInterval(refresh,60000);
+el('refresh').onclick=refresh;refresh();setInterval(refresh,60000);setInterval(()=>refreshLive().catch(()=>{}),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive().catch(()=>{})});
 </script><script src="/fox-updates.js"></script></body></html>
