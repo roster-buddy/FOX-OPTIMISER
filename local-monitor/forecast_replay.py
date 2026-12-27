@@ -43,18 +43,20 @@ def sales(start, forecast, prices, soc, rates):
     return offers
 
 
-def simulate(rows, opening, closing, rates, forecast, rolling, evening=None, adapt_plan=False):
+def simulate(rows, opening, closing, rates, forecast, rolling, evening=None, adapt_plan=False, target=100):
     charge, discharge = rates
     night = [r for r in rows if r['cheap']]
     peak = [r for r in rows if not r['cheap']]
     if len(peak)!=36 or len(forecast)!=36 or not night:
         raise Pending('unexpected window')
     # Identical overnight policy for both forecasts, no future SOC input.
-    add = (100-opening)*charge/len(night)
+    if not max(20,opening)<=target<=100:
+        raise Pending('invalid morning target')
+    add = (target-opening)*charge/len(night)
     if add>hist.POWER:
         raise Pending('overnight charge infeasible')
     cost = sum(hist.cost(max(-hist.CAP,r['net']+add),r['price'],r['agile']) for r in night)
-    soc = 100.
+    soc = float(target)
     prices = [r['agile'] for r in peak]
     offers = sales(0,forecast,prices,soc,rates)
     trace = []
