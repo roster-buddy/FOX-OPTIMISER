@@ -36,6 +36,7 @@ function live(data){
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
  h+=line('Simulated discharge',p.holdNow?'On hold':'Allowed')+line('Remaining fixed export',k(p.fixedRemainingExportKwh));
  if(valid(p.ifStillUnpluggedFixedExportKwh))h+=line('If still unplugged',k(p.ifStillUnpluggedFixedExportKwh));
+ if(p.agileProvisional)h+=note('Provisional Agile · no battery sale at 23:00 while the price is missing.');
  if(valid(p.agileRemainingExportKwh))h+=line('Remaining Agile export',k(p.agileRemainingExportKwh));
  h+=note('Solar estimate '+(valid(p.solarProxyKw)?fmt(p.solarProxyKw*1000,0)+' W':'unavailable')+(p.chargeZeroInferred?' · zero charging inferred':''));
  if(p.reviewCharging)h+=note('Charging opportunity flagged for review.');
@@ -63,6 +64,11 @@ function forecasts(d){
  el('forecast').innerHTML=h;
  let plan='<h2>Overnight targets · '+day(d.tomorrow)+'</h2>';
  if(!b){el('plans').innerHTML=plan+note('Waiting for a matching demand and export plan.');return}
+ if(b.partialAgile?.status==='provisional'){
+   plan+=line('Provisional Agile · 05:30',pct(b.partialAgile.targetPct));
+   plan+=note('35 prices available. Household demand is covered in the model through 23:30. No battery sale planned for the missing half-hour.');
+   if(b.partialAgile.sales.length)plan+='<details><summary>Provisional export times</summary>'+sales(b.partialAgile.sales)+'</details>';
+ }
  const base=a.batterySimulation?.expected;
  plan+=note((old?'Stale · ':'')+'Household only '+pct(base?.target0530Pct)+' at 05:30 · '+pct(b.bufferPct)+' demand buffer lifts the model target to '+pct(b.household?.target0530Pct)+'.');
  plan+='<table><tr><th>Scenario</th><th>05:30</th><th>Extra import</th><th>Export</th><th>Margin</th></tr>';

@@ -1,6 +1,7 @@
 """Advisory intraday plans. No service calls, dispatch or financial writes."""
 from datetime import datetime
 import json
+import price_tail
 import math
 import sqlite3
 import time
@@ -184,8 +185,12 @@ def refresh(store, payload, now):
             summary['ifStillUnpluggedHoldNow']=idle['rows'][0][2]
             sales = schedule(soc*CAPACITY/100,idle,rates)
             summary['ifStillUnpluggedFixedExportKwh']=round(sum(sales.values()),3)
-        for name,prices in [('fixed',rates),('agile',plan.get('agilePrices',{}))]:
-            if all(t in prices for t in rates):
+        for name,prices in [('fixed',rates),('agile',price_tail.current(store,local.date(),plan))]:
+            missing=[int(t) for t in rates if t not in prices]
+            partial=name=='agile' and len(missing)==1 and minute(missing[0])==1380 and len(rates)>1
+            if partial:
+                summary['agileProvisional']=True
+            if not missing or partial:
                 sales = schedule(soc*CAPACITY/100,live,prices)
                 summary[name+'RemainingExportKwh'] = round(sum(sales.values()),3)
                 summary[name+'Sales'] = sales
