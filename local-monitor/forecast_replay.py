@@ -43,7 +43,7 @@ def sales(start, forecast, prices, soc, rates):
     return offers
 
 
-def simulate(rows, opening, closing, rates, forecast, rolling):
+def simulate(rows, opening, closing, rates, forecast, rolling, evening=None, adapt_plan=False):
     charge, discharge = rates
     night = [r for r in rows if r['cheap']]
     peak = [r for r in rows if not r['cheap']]
@@ -59,6 +59,10 @@ def simulate(rows, opening, closing, rates, forecast, rolling):
     offers = sales(0,forecast,prices,soc,rates)
     trace = []
     for j,r in enumerate(peak):
+        if j==20 and evening is not None:  # 15:30 UK, before this slot
+            discharge = evening(soc)
+            if adapt_plan:
+                rates = (charge, discharge)
         if rolling and j:
             offers = sales(j,forecast,prices,soc,rates)
         planned = offers.get(j,0.)
