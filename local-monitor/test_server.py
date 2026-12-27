@@ -133,7 +133,16 @@ class Tests(unittest.TestCase):
             origin = 'http://127.0.0.1:'+str(http.server_port)
             headers = {'Authorization': 'Basic '+base64.b64encode(b'fox:test-password').decode()}
             try:
-                for endpoint in ['/api/live', '/api/accounting','/api/strategy','/strategy','/exports','/api/exports']:
+                request_file = Path(tmp) / 'update-request'
+                request_file.touch()
+                action = Request(origin+'/api/update', headers=headers, method='POST')
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(action)
+                self.assertEqual(denied.exception.code, 403)
+                action.add_header('X-Fox-Update', 'check')
+                with urlopen(action) as result:
+                    self.assertEqual(result.status, 202)
+                for endpoint in ['/api/update','/api/live', '/api/accounting','/api/strategy','/strategy','/exports','/api/exports']:
                     with self.assertRaises(HTTPError) as error: urlopen(origin+endpoint)
                     self.assertEqual(error.exception.code, 401)
                 with urlopen(Request(origin+'/api/exports',headers=headers)) as response:
