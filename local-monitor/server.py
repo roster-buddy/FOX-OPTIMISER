@@ -198,8 +198,9 @@ class Monitor:
 
     def poll(self):
         while True:
+            started = time.monotonic()
             self.poll_once()
-            time.sleep(60)
+            time.sleep(max(1, 60 - (time.monotonic() - started)))
 
     def poll_once(self):
         try:
@@ -208,6 +209,9 @@ class Monitor:
             now = time.time()
             live = {key: {k:v for k,v in reading.items() if k != 'accounting'} for key,reading in readings.items()}
             result = dict(connected=True, fetched_at=now, readings=live, error=None)
+            # Publish telemetry before accounting or simulation can delay it.
+            with self.lock:
+                self.latest = {**result, 'dynamicPreview': {'status': 'unavailable', 'reason': 'Refreshing simulation'}}
             with sqlite3.connect(self.data / 'readings.sqlite3') as db:
                 db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
                 db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
@@ -244,8 +248,12 @@ def handler_for(monitor):
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Frame-Options', 'DENY')
-            self.end_headers()
-            self.wfile.write(payload)
+            try:
+                self.end_headers()
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError):
+                # A browser may cancel a request while navigating or refreshing.
+                return
 
         def authorized(self):
             try:
