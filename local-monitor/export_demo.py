@@ -19,6 +19,20 @@ def stamp(t):
 
 
 def agile_prices(times, region):
+    prices = fetch_rates(times, region)
+    # One wider request for a small gap, retaining only exact requested slots.
+    missing = [t for t in times if t not in prices]
+    if prices and 1 <= len(missing) <= 3:
+        try:
+            retry = fetch_rates(range(missing[0]-1800,missing[-1]+3600,1800),region)
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):
+            return prices
+        if all(prices[t]==retry[t] for t in prices.keys() & retry.keys()):
+            prices.update({t:retry[t] for t in missing if t in retry})
+    return prices
+
+
+def fetch_rates(times, region):
     if not re.fullmatch('[A-P]',region):
         raise ValueError('Invalid tariff region')
     query = urlencode(dict(period_from=stamp(times[0]),period_to=stamp(times[-1]+1800),page_size=max(100,len(times))))
