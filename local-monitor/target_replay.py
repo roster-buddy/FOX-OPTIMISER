@@ -4,6 +4,7 @@ from datetime import datetime
 from math import ceil, isfinite
 import json
 import sqlite3
+import price_tail
 import time
 
 from adaptive_agile import CHARGE, calibration, evenings, hist, Pending, profile, simulate
@@ -68,6 +69,12 @@ def preview(history,now):
             actual=hist.agile_prices(peak,'E')
             if len(actual)!=36:
                 missing=[datetime.fromtimestamp(t,UK).strftime('%H:%M') for t in peak if t not in actual]
+                if price_tail.tail_only(peak,actual) and forecast[-1]>=0:
+                    # Zero discretionary sale value for the unpriced slot only.
+                    # No solar surplus here, so no unknown revenue is scored.
+                    target,_=choose(5,forecast,[actual[t]/100 for t in peak[:-1]]+[0.],len(slots)-36,battery)
+                    print('Provisional Agile 05:30 target %',target,'| 35/36 | 23:00 household only, no sale')
+                    return
                 raise Pending('Agile prices %d/36'%len(actual)+(' | missing UK '+', '.join(missing) if len(missing)<=6 else ''))
             prices=[actual[t]/100 for t in peak]
         target,gain=choose(5,forecast,prices,len(slots)-36,battery)

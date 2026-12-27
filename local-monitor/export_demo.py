@@ -1,5 +1,6 @@
 """Read-only incremental overnight storage comparison. Never dispatches power."""
 import json
+import price_tail
 import math
 import re
 from datetime import date, datetime, timezone
@@ -68,20 +69,20 @@ def blocked_times(times, schedule):
     return blocked
 
 
-def allocate(plan, rows, prices, blocked, import_p):
+def allocate(plan, rows, prices, blocked, import_p, provisional=False):
     """Add stored energy only if it fits above the baseline until sold.
     Preserve each baseline solar charge. Skip slots with excess PV entirely.
     """
     path = plan['trajectory']
     times = [p['start'] for p in path]
-    if any(t not in prices for t in times):
+    if any(t not in prices for t in times) and not (provisional and price_tail.tail_only(times,prices)):
         return dict(status='pending',priced=sum(t in prices for t in times))
     # Round headroom down to avoid claiming capacity from rounded SOC values.
     room = [max(0,CAPACITY*(100-p['socPct']-.001)/100) for p in path]
     room[0] = CAPACITY*(100-plan['target0530Pct'])/100
     cost_p = import_p/(EFFICIENCY**2)
     sales = []
-    for i in sorted(range(len(times)), key=lambda i: (-prices[times[i]],-i)):
+    for i in sorted((i for i,t in enumerate(times) if t in prices), key=lambda i: (-prices[times[i]],-i)):
         t = times[i]
         if t in blocked or prices[t] <= cost_p or rows[t]['solarKwh'] > rows[t]['loadKwh']:
             continue
@@ -137,6 +138,9 @@ def compare(db, store, demand, buffer_pct=10, import_p=3.3, fixed_p=12, region='
         p = allocate(plan,rows,tariff,blocked,import_p)
         result[name] = p
         if p['status'] == 'pending':
+            if name=='agile' and price_tail.tail_only(times,tariff):
+                result['partialAgile']=allocate(plan,rows,tariff,blocked,import_p,provisional=True)
+                result['partialAgile']['status']='provisional'
             print(name,'pending',p['priced'],'of',len(times),'prices')
             continue
         print(name,'05:30 % / extra import kWh / export kWh / gross margin GBP',
@@ -148,3 +152,7 @@ def compare(db, store, demand, buffer_pct=10, import_p=3.3, fixed_p=12, region='
         store.execute('INSERT OR REPLACE INTO export_demo VALUES (?,?)',
                       (demand['day'],json.dumps(result,allow_nan=False)))
     freeze(store,result,datetime.now(UK))
+    try:
+        price_tail.refresh_today(store,datetime.now(UK),region,agile_prices)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+        print('Today Agile refresh pending',type(exc).__name__)
