@@ -149,14 +149,39 @@ class Monitor:
         self.pending = queue.Queue(maxsize=120)
         self.worker = threading.Thread(target=self.process_pending, daemon=True)
         self.worker.start()
+        self.accounting_cache = None
+        self.accounting_refresh_lock = threading.Lock()
         self.diagnostics = None
         self.household_learning = None
         self.diagnostics_time = 0
         self.latest = {'connected': False, 'fetched_at': None, 'readings': {}, 'error': 'Starting'}
         with sqlite3.connect(data / 'readings.sqlite3') as db:
+            db.execute('PRAGMA journal_mode=WAL')
             db.execute('CREATE TABLE IF NOT EXISTS snapshots (time REAL PRIMARY KEY, payload TEXT NOT NULL)')
             accounting.initialize(db)
             octopus_sessions.initialize(db)
+
+    def cached_financial_history(self):
+        cached = self.accounting_cache
+        if cached and time.monotonic()-cached[0]<60:
+            return cached[1]
+        if not self.accounting_refresh_lock.acquire(blocking=False):
+            if cached:
+                return {**cached[1], 'cachedReport': True}
+            raise RuntimeError('Accounting warming up')
+        try:
+            history = self.financial_history()
+            if not history.get('reportFailures'):
+                self.accounting_cache = (time.monotonic(), history)
+            elif cached:
+                return {**cached[1], 'cachedReport': True, 'reportFailures': history['reportFailures']}
+            return history
+        except Exception:
+            if cached:
+                return {**cached[1], 'cachedReport': True}
+            raise
+        finally:
+            self.accounting_refresh_lock.release()
 
     def financial_history(self):
         # Avoid repeatedly scanning thousands of historical JSON snapshots when
@@ -345,7 +370,7 @@ def handler_for(monitor):
                 return
             if path == '/api/accounting':
                 try:
-                    payload = json.dumps(monitor.financial_history(),allow_nan=False).encode()
+                    payload = json.dumps(monitor.cached_financial_history(),allow_nan=False).encode()
                 except Exception as error:
                     print('Accounting unavailable', type(error).__name__, flush=True)
                     self.send_payload(b'{"error":"Accounting unavailable"}', 'application/json', 503)
