@@ -10,7 +10,7 @@ from forecast_replay import hist, Pending, profile, simulate
 CHARGE = hist.USABLE / 95 / .95
 
 
-def compare(day, history, rows, opening, closing, forecast):
+def calibration(day, history):
     prior = [row for d,row in history if (day-d).days >= 2]
     if len(prior)<10:
         raise Pending('fewer than ten prior evenings')
@@ -19,6 +19,11 @@ def compare(day, history, rows, opening, closing, forecast):
         if soc<35:  # training requires a swing of at least 30 points
             return base
         return estimate(prior,soc,5,None)[1]/(soc-5)
+    return base,evening
+
+
+def compare(day, history, rows, opening, closing, forecast):
+    base,evening=calibration(day,history)
     args = rows,opening,closing,(CHARGE,base),forecast,True
     reference,trace = simulate(*args)
     start = trace[19][2]
