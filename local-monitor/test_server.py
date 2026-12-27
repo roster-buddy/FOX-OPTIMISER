@@ -62,6 +62,7 @@ class Tests(unittest.TestCase):
             monitor = server.Monitor({}, Path(tmp))
             readings = server.normalize([])
             with patch.object(server, 'fetch_states', return_value=readings): monitor.poll_once()
+            monitor.pending.join()
             stamp = monitor.latest['fetched_at']
             with patch.object(server, 'fetch_states', side_effect=RuntimeError('PRIVATE-TOKEN')): monitor.poll_once()
             self.assertFalse(monitor.latest['connected'])
@@ -70,6 +71,7 @@ class Tests(unittest.TestCase):
             restarted = server.Monitor({}, Path(tmp))
             self.assertFalse(restarted.latest['connected'])
             with patch.object(server, 'fetch_states', return_value=readings): restarted.poll_once()
+            restarted.pending.join()
             self.assertTrue(restarted.latest['connected'])
             with sqlite3.connect(Path(tmp)/'readings.sqlite3') as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM snapshots').fetchone()[0], 2)
@@ -80,6 +82,7 @@ class Tests(unittest.TestCase):
             readings=server.normalize([{'entity_id':'sensor.octopus_energy_example_octoplus_weekend_happy_hour_tokens','state':'11'}])
             with patch.object(server,'fetch_states',return_value=readings): monitor.poll_once()
             self.assertTrue(monitor.latest['connected'])
+            monitor.pending.join()
             self.assertEqual(monitor.latest['octopusSessions']['tokens'],11)
             self.assertNotIn('_accountScope',monitor.latest['octopusSessions'])
             with sqlite3.connect(Path(tmp)/'readings.sqlite3') as db:
