@@ -158,30 +158,42 @@ class Monitor:
         # Avoid repeatedly scanning thousands of historical JSON snapshots when
         # multiple dashboard clients refresh. Raw snapshots remain untouched.
         now=time.time()
+        failures = []
+        def optional(name, build):
+            try:
+                result = build()
+                json.dumps(result, allow_nan=False)
+                return result
+            except Exception as error:
+                failures.append(name)
+                print('Accounting report unavailable', name, type(error).__name__, flush=True)
+                return None
+
         with self.diagnostic_lock:
             with sqlite3.connect(self.data / 'readings.sqlite3') as db:
                 db.execute('BEGIN')
                 history=accounting.read(db)
                 ohme_evidence=observed_charging_slots(db)
-                history['batteryDemo']=battery_demo.report(db,history,ohme_evidence)
-                history['investmentRecovery']=investment_recovery.report(db,history,now,ohme_evidence)
+                history['batteryDemo']=optional('Battery simulation', lambda: battery_demo.report(db,history,ohme_evidence))
+                history['investmentRecovery']=optional('Battery recovery', lambda: investment_recovery.report(db,history,now,ohme_evidence))
                 if self.diagnostics is None or now-self.diagnostics_time>=300:
-                    self.diagnostics=energy_estimates.overview(db,now-7*86400)
+                    self.diagnostics=optional("Energy diagnostics", lambda: energy_estimates.overview(db,now-7*86400))
                     try:
                         absences=household_learning.load_absences(self.data / 'household_absences.json')
-                        self.household_learning=household_learning.report(db,history,now,ohme_evidence,absences)
+                        self.household_learning=optional("Household forecast", lambda: household_learning.report(db,history,now,ohme_evidence,absences))
                     except (OSError, ValueError, TypeError):
                         # Do not invalidate the independent financial ledger or
                         # silently train on holidays when the local file is invalid.
                         self.household_learning={'error':'Household absence file or learning data invalid; profile unavailable.'}
                     self.diagnostics_time=now
-        history['finance']=financial_adapter.report(history,now)
-        history['foxcloud']=foxcloud_report.report(history,now)
-        history['foxcloudSamples']=foxcloud_sample_report.report(history)
+        history['finance']=optional('Daily costs', lambda: financial_adapter.report(history,now))
+        history['foxcloud']=optional('Fox daily totals', lambda: foxcloud_report.report(history,now))
+        history['foxcloudSamples']=optional('Fox samples', lambda: foxcloud_sample_report.report(history))
         # Only daily aggregate diagnostics leave the local database.
         history.pop('foxcloudSampleDays',None)
         history['counterDiagnostics']=self.diagnostics
         history['householdLearning']=self.household_learning
+        history['reportFailures']=failures
         return history
 
     def poll(self):
@@ -305,7 +317,8 @@ def handler_for(monitor):
             if path == '/api/accounting':
                 try:
                     payload = json.dumps(monitor.financial_history(),allow_nan=False).encode()
-                except (sqlite3.Error,ValueError,TypeError,OverflowError):
+                except Exception as error:
+                    print('Accounting unavailable', type(error).__name__, flush=True)
                     self.send_payload(b'{"error":"Accounting unavailable"}', 'application/json', 503)
                     return
                 self.send_payload(payload, 'application/json')

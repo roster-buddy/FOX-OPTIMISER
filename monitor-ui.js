@@ -437,15 +437,32 @@
         'No usable simultaneous counter changes. ')+'Ohme estimated cumulative changes: '+kwh(d.evEstimatedKwh)+'. Not used to price electricity, establish losses, attribute export or subtract EV demand.');
     }
   }
+  let historyBusy=false;
   async function history() {
+    if(historyBusy)return;
+    historyBusy=true;
+    let stage='HomeClaw connection';
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),90000);
     try {
-      var response = await fetch('/api/accounting',{cache:'no-store',credentials:'same-origin'});
+      var response = await fetch('/api/accounting',{signal:controller.signal,cache:'no-store',credentials:'same-origin'});
+      stage='Accounting request (HTTP '+response.status+')';
       if (!response.ok) throw new Error('Unavailable');
+      stage='Reading accounting data';
       var data = await response.json();
       if (!data.streams || !data.tariffs || !Array.isArray(data.providerDays)) throw new Error('Invalid history');
+      const failed=data.reportFailures||[];
+      window.FoxDailyDashboardData={
+        finance:data.finance||window.FoxDailyDashboardData?.finance,
+        stale:!data.finance||!data.investmentRecovery,
+        issue:failed.length?'Unavailable reports · '+failed.join(', '):''};
+      document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
+      stage='Battery recovery display';
+      if(data.investmentRecovery)window.FoxCalendarPnl?.setRecovery?.(data.investmentRecovery);
+      stage='Daily breakdown';
       window.FoxLocalAccounting = {input:{streams:data.streams,tariffs:data.tariffs,
         standingByDay:Object.fromEntries((data.finance?.days||[]).filter(d=>Number.isFinite(d.standingGbp)).map(d=>[d.day,d.standingGbp]))}};
-      window.FoxCalendarPnl?.setRecovery?.(data.investmentRecovery);
+
       var days = new Set();
       Object.values(data.streams).forEach(function(rows){rows.forEach(function(r){days.add(dayKey(r.end));});});
       var complete = 0;
@@ -461,10 +478,10 @@
       });
       document.dispatchEvent(new CustomEvent('fox:local-accounting-updated'));
       historyCounts={complete:complete,periods:data.providerDays.length};connectionSummary();
+      stage='Detailed reports';
       renderFinance(data);
       lastLearning=data.householdLearning;renderLearning(lastLearning);
-      window.FoxDailyDashboardData={finance:data.finance,stale:false};
-      document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
+
       var status = panel.querySelector('[data-history-status]');
       status.textContent = data.providerDays.length+' matched Octopus reporting periods saved · '+complete+' complete actual-cost accounting days. Recorded investment recovery calculations are separate. Accounting days end at 23:30; adjacent midnight-based records are needed. Missing intervals stay unavailable. The separate financial accounting ledger includes posted account credits in matched-day net results.';
       var box = panel.querySelector('[data-history]');box.replaceChildren();
@@ -493,13 +510,16 @@
         });
       }
     } catch(_error) {
-      renderLearning(lastLearning,true);
-      window.FoxDailyDashboardData={...window.FoxDailyDashboardData,stale:true};
+      window.FoxDailyDashboardData={...window.FoxDailyDashboardData,stale:true,
+        issue:controller.signal.aborted?'Accounting request timed out':stage+' failed'};
       document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       panel.querySelector('[data-history-status]').textContent='Dated history unavailable or refresh failed. Previously displayed results may be stale; live readings alone cannot calculate battery savings.';
+      renderLearning(lastLearning,true);
+    } finally {
+      clearTimeout(timeout);
+      historyBusy=false;
     }
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',history); else history();
   setInterval(history,60000);
 }());
-

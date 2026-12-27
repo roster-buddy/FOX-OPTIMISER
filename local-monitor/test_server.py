@@ -13,6 +13,23 @@ import server
 
 
 class Tests(unittest.TestCase):
+    def test_independent_report_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor = server.Monitor({}, Path(tmp))
+            with patch.object(server.battery_demo, 'report', side_effect=ValueError('private')):
+                history = monitor.financial_history()
+                self.assertEqual(history['reportFailures'], ['Battery simulation'])
+                self.assertIsNotNone(history['investmentRecovery'])
+                self.assertIsNotNone(history['finance'])
+                self.assertNotIn('private', json.dumps(history))
+            with patch.object(server.investment_recovery, 'report', return_value={'value':float('nan')}):
+                history = monitor.financial_history()
+                self.assertEqual(history['reportFailures'], ['Battery recovery'])
+                self.assertIsNone(history['investmentRecovery'])
+                self.assertIsNotNone(history['finance'])
+                json.dumps(history, allow_nan=False)
+            self.assertEqual(monitor.financial_history()['reportFailures'], [])
+
 
     def test_ohme_status_and_mode_are_read_only_and_timestamped(self):
         stamp='2026-12-20T20:00:00Z'
