@@ -108,7 +108,8 @@ function setup(){
   fields.net.caption.textContent=(data.estimated?'Supplier estimate · ':'')+'Includes standing charge & posted credits; negative means credit';
   grid.hidden=Object.keys(fields).every(key=>data[key]===null);
   const messages=[];
-  if(grid.hidden)messages.push('Waiting for Octopus costs.');
+  if(source?.issue)messages.push(source.issue+'. Retrying automatically.');
+  else if(grid.hidden)messages.push('Waiting for Octopus costs.');
   if(source?.stale)messages.push('Refresh failed; displayed readings may be stale.');
   if(data.day&&data.latest!==data.day)messages.push('Latest completed date '+pretty(data.latest)+' awaiting readings.');
   if(data.day)messages.push('Meter coverage: import '+data.imports+'/'+data.expected+' · export '+data.exports+'/'+data.expected+' half-hours.');
