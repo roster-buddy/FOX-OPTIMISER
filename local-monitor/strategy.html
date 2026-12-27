@@ -15,7 +15,8 @@
 <section class="card" id="money">Loading recovery…</section>
 <section class="card"><div class="row"><h2>VPP comparison</h2><select aria-label="Comparison date" id="days"></select></div><div id="scores"></div></section>
 </div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Refreshing every minute.</p>
-</main><script>
+<details><summary>Refresh history</summary><p id="interruptions" class="note">No interruptions observed in this tab.</p></details>
+<div id="updatePanel"></div></main><script>
 'use strict';
 const el=id=>document.getElementById(id), valid=Number.isFinite;
 const fmt=(v,n=2)=>valid(v)?v.toFixed(n):'—', k=v=>valid(v)?fmt(v,3)+' kWh':'—', gb=v=>valid(v)?(v<0?'−':'')+'£'+fmt(Math.abs(v)):'—';
@@ -28,6 +29,14 @@ const note=t=>'<p class="note">'+t+'</p>';
 const sales=list=>(list||[]).map(x=>line(time(Number(x.start)*1000), k(x.kwh))).join('');
 let preview=null,lastSoc=null;
 try{lastSoc=JSON.parse(sessionStorage.getItem('fox.lastSoc'))}catch{}
+let previousReason='', incidents=[];
+function recordRefresh(reason){
+ if(reason===previousReason)return;
+ previousReason=reason;
+ incidents.unshift(time(Date.now())+' · '+(reason||'Battery preview restored'));
+ incidents.length=Math.min(6,incidents.length);
+ el('interruptions').innerText=incidents.join('\n');
+}
 function live(data){
  const p=data.dynamicPreview||{}, age=Date.now()/1000-p.asOf;
  const ok=data.connected&&p.status==='preview'&&age>=-5&&age<180;
@@ -44,9 +53,14 @@ function live(data){
  const reason=data.failed?'HomeClaw request timed out or failed':!data.connected?(data.error==='Starting'?'Monitor starting':'Home Assistant refresh failed'):
  p.status==='preview'?(age< -5?'Check device clocks':'Plan expired · '+fmt(age/60,1)+' minutes old'):
  ({'SOC unavailable':'Waiting for a fresh battery reading','outside planning window':'Planning resumes at 05:30','stale solar forecast':'Waiting for fresh solar data','awaiting complete forecast':'Waiting for today’s forecast','awaiting solar store':'Waiting for the solar database','unavailable':'Planner error','awaiting 05:30':'Planning starts at 05:30'})[p.status]||'Waiting for an updated plan';
+ const minutes=Math.floor((Date.now()-stamp)/60000);
+ const detail=p.status==='SOC unavailable'&&data.connected&&minutes>=20
+   ? 'Battery reading '+minutes+' minutes old · limit 20 minutes' : reason;
+ recordRefresh(detail);
  const cached=valid(lastSoc?.value)&&valid(lastSoc?.stamp);
  const stampText=cached?new Date(lastSoc.stamp).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'';
- el('live').innerHTML=h+(cached?'<b class="big">'+pct(lastSoc.value)+'</b>'+note('Last reported '+stampText+' · not live'):note('No recent charge reading'))+'<span class="tag">'+reason+'</span>'+note('Sales hidden until the plan refreshes.');return}
+ el('live').innerHTML=h+(cached?'<b class="big">'+pct(lastSoc.value)+'</b>'+note('Last reported '+stampText+' · not live'):note('No recent charge reading'))+'<span class="tag">'+detail+'</span>'+note('Sales hidden until the plan refreshes.');return}
+ recordRefresh('');
  h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>'+reported+'</small></div><div class="bar"><div style="width:'+Math.max(0,Math.min(100,soc))+'%"></div></div>';
  if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV status unknown')+'</span>';
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
@@ -161,4 +175,4 @@ async function refresh(){
  el('refresh').disabled=false;
 }
 el('refresh').onclick=refresh;refresh();setInterval(refresh,60000);
-</script></body></html>
+</script><script src="/fox-updates.js"></script></body></html>
