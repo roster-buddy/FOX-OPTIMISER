@@ -1,0 +1,80 @@
+#!/bin/bash
+# Installed as a fixed root-owned copy. All repository operations run as the owner.
+set -euo pipefail
+owner=$1
+repo=$2
+box=fox-optimiser-monitor
+state=/var/lib/fox-monitor-update
+mkdir -p "$state"
+user() { runuser -u "$owner" -- env GIT_TERMINAL_PROMPT=0 "$@"; }
+gitrepo() { user git -C "$repo" "$@"; }
+headsha() { gitrepo rev-parse HEAD; }
+status() {
+    echo "$1"
+    printf '%s %s %s\n' "$(headsha)" "$(date +%s)" "$1" |
+        user bash -c 'cd "$1" && tmp=$(mktemp) && cat > "$tmp" && mv -fT "$tmp" .fox-update-status' _ "$repo"
+}
+health() {
+    for attempt in {1..15}; do
+        if timeout 5 docker exec "$box" python -c '
+import http.client
+c=http.client.HTTPConnection("127.0.0.1",8099,timeout=2)
+c.request("GET","/api/live")
+assert c.getresponse().status==401' 2>/dev/null; then return 0; fi
+        sleep 2
+    done
+    return 1
+}
+restart() { timeout 60 docker restart "$box" && health; }
+rollback() {
+    read -r old new < "$state/pending"
+    if [[ $(headsha) == "$new" ]]; then
+        gitrepo reset --keep "$old" || return 1
+    fi
+    [[ $(headsha) == "$old" ]] && restart || return 1
+    echo "$new" > "$state/rejected"
+    rm "$state/pending"
+    status 'Update failed. Previous version restored.'
+}
+stage=
+finish() {
+    result=$?
+    trap - EXIT
+    if [[ -f $state/pending ]]; then
+        rollback || status 'Recovery failed. Check the service log.'
+    elif (( result != 0 )); then
+        status 'Check failed. See the service log.'
+    fi
+    if [[ -n $stage ]]; then gitrepo worktree remove --force "$stage/app" || true; user rmdir "$stage" || true; fi
+    exit "$result"
+}
+trap finish EXIT
+if [[ -f $state/pending ]]; then exit 1; fi
+if [[ $(gitrepo symbolic-ref --short HEAD) != main || -n $(gitrepo status --porcelain -uno) ]]; then
+    status 'Paused for local changes or another branch.'
+    exit 0
+fi
+old=$(headsha)
+user timeout 75 git -C "$repo" fetch --no-tags origin refs/heads/main
+new=$(gitrepo rev-parse FETCH_HEAD)
+if [[ $new == "$old" ]]; then status 'Up to date'; exit 0; fi
+gitrepo merge-base --is-ancestor "$old" "$new"
+if [[ -f $state/rejected && $(cat "$state/rejected") == "$new" ]]; then
+    status 'Failed release skipped. Waiting for a newer version.'
+    exit 0
+fi
+status 'Testing update…'
+stage=$(user mktemp -d /tmp/fox-release.XXXXXXXX)
+gitrepo worktree add --detach "$stage/app" "$new"
+image=$(docker inspect -f '{{.Image}}' "$box")
+timeout 180 docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+    --security-opt no-new-privileges --user "$(id -u "$owner"):$(id -g "$owner")" \
+    -v "$stage/app:/app:ro" -w /app --entrypoint python "$image" -B -m unittest discover -s local-monitor
+[[ $(headsha) == "$old" && -z $(gitrepo status --porcelain -uno) ]]
+status 'Installing…'
+echo "$old $new" > "$state/next"
+mv "$state/next" "$state/pending"
+gitrepo merge --ff-only "$new"
+restart
+rm "$state/pending"
+status 'Updated successfully'
