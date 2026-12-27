@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import math
+import queue
 import os
 import re
 from pathlib import Path
@@ -145,6 +146,9 @@ class Monitor:
         self.config, self.data = config, data
         self.lock = threading.Lock()
         self.diagnostic_lock = threading.Lock()
+        self.pending = queue.Queue(maxsize=120)
+        self.worker = threading.Thread(target=self.process_pending, daemon=True)
+        self.worker.start()
         self.diagnostics = None
         self.household_learning = None
         self.diagnostics_time = 0
@@ -212,27 +216,44 @@ class Monitor:
             # Publish telemetry before accounting or simulation can delay it.
             with self.lock:
                 self.latest = {**result, 'dynamicPreview': {'status': 'unavailable', 'reason': 'Refreshing simulation'}}
-            with sqlite3.connect(self.data / 'readings.sqlite3') as db:
-                db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
-                db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
-                accounting.save(db, readings, now)
-                # Store these separately, not in every minute's telemetry or
-                # in the financial credit ledger.
-                result['octopusSessions']=octopus_sessions.retain(db,sessions,now)
-                result['smartChargeWindow']=smart_window.report(db,now)
-            # Planning failure must never interrupt telemetry or supplier sync.
             try:
-                from dynamic_plan import update
-                result['dynamicPreview'] = update(self.data,result,now)
-            except Exception as exc:
-                result['dynamicPreview'] = dict(status='unavailable',reason=type(exc).__name__)
-            with self.lock:
-                self.latest = result
+                self.pending.put_nowait((readings, sessions, now, result))
+            except queue.Full:
+                print('Telemetry storage backlog full; snapshot not queued', flush=True)
         except Exception as exc:
-            # Never log exception text: URLs, headers or credentials could appear.
-            error = 'Authentication rejected' if isinstance(exc, HTTPError) and exc.code in (401, 403) else 'Read failed; check Home Assistant connection and local storage'
+            error = 'Authentication rejected' if isinstance(exc, HTTPError) and exc.code in (401, 403) else 'Home Assistant read failed'
+            print('Telemetry read failed', type(exc).__name__, flush=True)
             with self.lock:
                 self.latest = {**self.latest, 'connected': False, 'error': error}
+
+    def process_pending(self):
+        while True:
+            readings, sessions, now, result = self.pending.get()
+            try:
+                self.process_snapshot(readings, sessions, now, result)
+            except Exception as exc:
+                print('Telemetry storage or accounting failed', type(exc).__name__, flush=True)
+            finally:
+                self.pending.task_done()
+
+    def process_snapshot(self, readings, sessions, now, result):
+        with sqlite3.connect(self.data / 'readings.sqlite3', timeout=30) as db:
+            db.execute('INSERT INTO snapshots VALUES (?, ?)', (now, json.dumps(result)))
+            db.execute('DELETE FROM snapshots WHERE time < ?', (now - 400 * 86400,))
+            accounting.save(db, readings, now)
+            # Store these separately, not in every minute's telemetry or
+            # in the financial credit ledger.
+            result['octopusSessions']=octopus_sessions.retain(db,sessions,now)
+            result['smartChargeWindow']=smart_window.report(db,now)
+        # Planning failure must never interrupt telemetry or supplier sync.
+        try:
+            from dynamic_plan import update
+            result['dynamicPreview'] = update(self.data,result,now)
+        except Exception as exc:
+            result['dynamicPreview'] = dict(status='unavailable',reason=type(exc).__name__)
+        with self.lock:
+            if self.latest.get('fetched_at') == now and self.latest.get('connected'):
+                self.latest = result
 
 
 def handler_for(monitor):
