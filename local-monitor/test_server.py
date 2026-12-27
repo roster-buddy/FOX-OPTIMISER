@@ -70,6 +70,21 @@ class Tests(unittest.TestCase):
                 self.assertNotIn('octopusSessions',payload)
                 self.assertNotIn('_octopusSessions',payload['readings'])
 
+    def test_battery_diagnostics_preserve_direction_and_limits(self):
+        rows = server.normalize([
+            {'entity_id': 'sensor.foxess_inverter_bat_power', 'state': '-4.581',
+             'attributes': {'unit_of_measurement': 'kW'}},
+            {'entity_id': 'sensor.foxess_max_bat_discharge_current', 'state': '12',
+             'last_reported': '2026-12-22T23:20:14Z', 'attributes': {'unit_of_measurement': 'A'}},
+            {'entity_id': 'sensor.foxess_bat_temperature', 'state': '23.6'},
+        ])
+        self.assertEqual(rows['inverter_bat_power']['value'], -4.581)
+        limit = rows['max_bat_discharge_current']
+        self.assertEqual((limit['value'], limit['unit']), (12, 'A'))
+        self.assertEqual(limit['last_reported'], '2026-12-22T23:20:14Z')
+        self.assertEqual(rows['bat_temperature']['value'], 23.6)
+        self.assertIsNone(rows['bat_soh']['value'])
+
     def test_missing_and_nonfinite_are_not_zero(self):
         rows = server.normalize([
             {'entity_id': server.SENSORS['solar'], 'state': '0', 'attributes': {'unit_of_measurement': 'kW'}},
