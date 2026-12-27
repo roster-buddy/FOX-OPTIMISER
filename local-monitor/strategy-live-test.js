@@ -25,3 +25,8 @@ render(data);
 assert.match(card.innerText,/Battery preview restored/);
 assert.match(card.innerText,/25 minutes old/);
 assert.ok(card.innerText.split('\n').length<=6);
+const slots={value:'23:30-01:00, 02:00-05:30',status:'available',last_reported:new Date().toISOString()};
+render({connected:true,readings:{ev_charge_slots:slots}});
+assert.match(card.innerHTML,/23:30–01:00<br>02:00–05:30/);
+render({...data,readings:{ev_charge_slots:{...slots,value:'<img>'}}});
+assert.doesNotMatch(card.innerHTML,/<img>/);

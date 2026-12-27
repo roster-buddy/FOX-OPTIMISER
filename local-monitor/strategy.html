@@ -37,6 +37,19 @@ function recordRefresh(reason){
  incidents.length=Math.min(6,incidents.length);
  el('interruptions').innerText=incidents.join('\n');
 }
+function ohme(data){
+ const r=data.readings||{}, slots=r.ev_charge_slots, state=r.ev_status, power=r.ev_power;
+ const stamp=x=>Date.parse(x?.last_reported||x?.last_updated);
+ const recent=x=>data.connected&&x?.status==='available'&&Date.now()-stamp(x)>=-1000&&Date.now()-stamp(x)<=180000;
+ const labels=new Map([['plugged_in','Plugged in'],['plugged','Plugged in'],['unplugged','Unplugged'],['charging','Charging'],['paused','Paused'],['finished','Finished'],['idle','Idle']]);
+ const kw=recent(power)&&valid(power.value)&&power.value>=0?power.value/({w:1000,kw:1}[String(power.unit).toLowerCase()]||NaN):NaN;
+ let h=line('Ohme',valid(kw)&&kw>.05?'Drawing '+fmt(kw,2)+' kW':recent(state)&&labels.get(state.value)||'Status unverified');
+ if(data.connected&&!recent(state)&&state?.status==='available'&&labels.has(state.value)&&stamp(state)<=Date.now())h+=note('Last reported · '+labels.get(state.value)+' · '+Math.floor((Date.now()-stamp(state))/60000)+' min ago');
+ const list=typeof slots?.value==='string'?slots.value.split(/,\s*/):[];
+ if(!data.connected||slots?.status!=='available'||!list.length||!list.every(x=>/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(x)))return h+note('Charging times unavailable');
+ const when=valid(stamp(slots))?new Date(stamp(slots)).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'time unknown';
+ return h+line('Last schedule',list.map(x=>x.replace('-','–')).join('<br>'))+note('Reported '+when+' · Ohme supplies no dates');
+}
 function live(data){
  const p=data.dynamicPreview||{}, age=Date.now()/1000-p.asOf;
  const ok=data.connected&&p.status==='preview'&&age>=-5&&age<180;
@@ -48,7 +61,7 @@ function live(data){
    try{sessionStorage.setItem('fox.lastSoc',JSON.stringify(lastSoc))}catch{}
  }
  const reported=valid(stamp)?'Reported '+new Date(stamp).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Time unknown';
- let h='<h2>Today · Battery</h2>';
+ let h='<h2>Today · Battery</h2>'+ohme(data);
  if(!ok){
  const reason=data.failed?'HomeClaw request timed out or failed':!data.connected?(data.error==='Starting'?'Monitor starting':'Home Assistant refresh failed'):
  p.status==='preview'?(age< -5?'Check device clocks':'Plan expired · '+fmt(age/60,1)+' minutes old'):
@@ -65,7 +78,9 @@ function live(data){
  if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV status unknown')+'</span>';
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
  h+=line('Discharge now',p.holdNow?'On hold':'Allowed');
- if(p.evPrecaution)h+=note('Later sales assume the car is idle.');
+ const reasons=[p.ohmeSlotNow&&'Ohme slot',p.cheap&&'Cheap import',p.sessionSlotNow&&'Free session',p.evPrecaution&&'EV status unverified',['smart','max'].includes(p.ev)&&'EV charging'].filter(Boolean);
+ if(p.holdNow&&reasons.length)h+=note(reasons.join(' · '));
+ if(p.evPrecaution||['smart','max'].includes(p.ev))h+=note('Later sales assume the car is idle.');
  h+=line('Home until 23:30',k(p.homeKwh))+line('Solar until 23:30',k(p.solarKwh));
  h+='<table><tr><th>Plan</th><th>Export</th><th>Income</th><th>23:30</th></tr>';
  let more='';

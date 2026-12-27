@@ -131,3 +131,16 @@ class DynamicTests(unittest.TestCase):
         self.r['charge']['value']=0
         self.r['discharge']['value']=0
         self.assertIsNone(self.preview()['solarProxyKw'])
+
+class OhmePreviewTests(unittest.TestCase):
+    setUp = DynamicTests.setUp
+    preview = DynamicTests.preview
+
+    def test_protected_load(self):
+        self.r['ev_charge_slots'] = dict(value='12:15-12:30')
+        before = self.preview()
+        self.r['load']['value'] = 7
+        after = self.preview()
+        self.assertTrue(after['ohmeSlotNow'] and after['holdNow'])
+        self.assertEqual(before['homeKwh'],after['homeKwh'])
+        self.assertNotIn(self.slot,after['fixedSales'])

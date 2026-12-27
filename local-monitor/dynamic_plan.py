@@ -112,7 +112,7 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p, *, ass
     baseline = {r['start']:r['loadKwh'] for r in demand['intervals']}
     # Bound the impact of a transient appliance. Actual SOC captures past errors.
     change = 0
-    if not ev and load is not None and load>0 and current in baseline:
+    if not ev and current not in blocked and load is not None and load>0 and current in baseline:
         change = max(-.1,min(.5,load/2-baseline[current]))
     rows = []
     home = sun = 0.0
@@ -184,6 +184,13 @@ def refresh(store, payload, now):
     elif minute(now)<330:
         summary['status']='awaiting 05:30'
     else:
+        current = live['rows'][0][0]
+        summary['ohmeSlotNow'] = current in blocked
+        summary['sessionSlotNow'] = any(
+            e.get('status') == 'joined' and e.get('kind') in ('happyHour','powerUp','powerUpOrHappyHour')
+            and e['start'] < (current+1800)*1000 and e['end'] > current*1000
+            for e in payload.get('octopusSessions',{}).get('events',[])
+            if not payload.get('octopusSessions',{}).get('multipleAccounts'))
         summary['holdNow']=live['rows'][0][2]
         summary['exportBreakEvenP']=round(live['importP']/EFFICIENCY**2,4)
         summary['target2330Pct']=5
