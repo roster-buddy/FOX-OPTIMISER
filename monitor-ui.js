@@ -442,10 +442,10 @@
     if(historyBusy)return;
     historyBusy=true;
     let stage='HomeClaw connection';
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),90000);
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    const timeout=controller?setTimeout(()=>controller.abort(),90000):null;
     try {
-      var response = await fetch('/api/accounting',{signal:controller.signal,cache:'no-store',credentials:'same-origin'});
+      var response = await fetch('/api/accounting',{signal:controller?.signal,cache:'no-store',credentials:'same-origin'});
       stage='Accounting request (HTTP '+response.status+')';
       if (!response.ok) throw new Error('Unavailable');
       stage='Reading accounting data';
@@ -511,12 +511,12 @@
       }
     } catch(_error) {
       window.FoxDailyDashboardData={...window.FoxDailyDashboardData,stale:true,
-        issue:controller.signal.aborted?'Accounting request timed out':stage+' failed'};
+        issue:controller?.signal.aborted?'Accounting request timed out':stage+' failed'};
       document.dispatchEvent(new CustomEvent('fox:daily-costs-updated'));
       panel.querySelector('[data-history-status]').textContent='Dated history unavailable or refresh failed. Previously displayed results may be stale; live readings alone cannot calculate battery savings.';
       renderLearning(lastLearning,true);
     } finally {
-      clearTimeout(timeout);
+      if(controller)clearTimeout(timeout);
       historyBusy=false;
     }
   }
