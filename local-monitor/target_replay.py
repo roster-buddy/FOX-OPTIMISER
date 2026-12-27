@@ -32,8 +32,8 @@ def choose(opening,forecast,prices,nights,battery):
     costs={}
     for target in range(max(20,ceil(opening)),101):
         costs[target]=simulate(rows,opening,5,rates,forecast,True,evening,True,target)[0]
-    # Prefer more reserve when costs agree to a millionth of a pound.
-    pick=min(costs,key=lambda t:(round(costs[t],6),-t))
+    # Prefer less overnight charging when costs agree to a millionth of a pound.
+    pick=min(costs,key=lambda t:(round(costs[t],6),t))
     return pick,costs[100]-costs[pick]
 
 
@@ -42,8 +42,10 @@ def replay(rows,a,b,forecast,battery):
     target,_=choose(a,forecast,prices,len(rows)-len(prices),battery)
     rates,evening=battery
     def score(t):
-        return simulate(rows,a,b,rates,forecast,True,evening,True,t)[0]
-    return target,score(100),score(target)
+        return simulate(rows,a,b,rates,forecast,True,evening,True,t)
+    full=score(100)
+    variable=full if target==100 else score(target)
+    return target,full[0],variable[0],variable[1][-1][2]
 
 
 def preview(history,now):
@@ -83,19 +85,22 @@ def run(db,now):
         try:
             forecast=profile(past,day)
             hist.prepare(rows,prices)
-            t,full,var=replay(rows,a,b,forecast,model(*calibration(day,history)))
+            t,full,var,end_soc=replay(rows,a,b,forecast,model(*calibration(day,history)))
             vpp=sum(r['homeCost']-r['revenue'] for r in rows)-pack
-            results.append((vpp,full,var,t))
+            results.append((vpp,full,var,t,end_soc))
         except Pending as exc:
             excluded[str(exc)]+=1
         if len(actual)==36:
             past.append((day,actual))
     print('Historical net demand from prior profiles | assumes Agile E prices known')
     print('Target search 3.3p night / 22.2p peak | 95% charge | closing stock at refill cost')
+    print('Discretionary battery sales only above loss-adjusted refill cost | 5% goal at 23:30')
     print('EV hold in replay | 3.5 kW average export cap only | no wear or control')
     print('Matched',len(results),'excluded',dict(excluded))
     if results:
-        v,f,x,_=map(sum,zip(*results))
+        v,f,x,_,total_soc=map(sum,zip(*results))
+        print('23:30 variable Agile | days at 5%',sum(r[4]<=5.000001 for r in results),
+              '| average closing %',round(total_soc/len(results),2))
         print('05:30 targets % and counts',dict(sorted(Counter(r[3] for r in results).items())))
         print('Net GBP VPP incl Pack / full Agile / variable Agile',*[round(i,4) for i in (v,f,x)])
         print('Variable ahead of full / VPP GBP',round(f-x,4),round(v-x,4))

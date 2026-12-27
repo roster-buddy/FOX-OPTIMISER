@@ -19,6 +19,9 @@ def profile(past, day):
     return [median(col) for col in zip(*eligible)]
 
 
+REFILL = .033  # GBP per imported kWh
+
+
 def sales(start, forecast, prices, soc, rates):
     # Forecast the energy left after home demand, then use only spare energy.
     charge, discharge = rates
@@ -32,7 +35,7 @@ def sales(start, forecast, prices, soc, rates):
             soc -= demand/discharge
         slack.append(soc-floor)
     for j in sorted(range(start,len(forecast)),key=lambda j:prices[j],reverse=True):
-        if prices[j]<=0 or forecast[j]<0:
+        if prices[j]<=REFILL*charge/discharge+1e-12 or forecast[j]<0:
             continue
         available = min(slack[j-start:])*discharge
         amount = min(hist.CAP,available,hist.POWER-forecast[j])
@@ -68,6 +71,9 @@ def simulate(rows, opening, closing, rates, forecast, rolling, evening=None, ada
         if rolling and j:
             offers = sales(j,forecast,prices,soc,rates)
         planned = offers.get(j,0.)
+        # A revised delivery rate can invalidate even a frozen sale.
+        if prices[j]<=REFILL*charge/discharge+1e-12:
+            planned = 0.
         # Actual EV evidence is an ideal contemporaneous interlock, never a forecast.
         net = r['net']
         if net<0:
@@ -83,7 +89,7 @@ def simulate(rows, opening, closing, rates, forecast, rolling, evening=None, ada
         cost += hist.cost(net,r['price'],r['agile'])
         trace.append((planned,net,soc))
     # Common inventory valuation at 3.3p replacement price, scoring only.
-    return cost+(closing-soc)*charge*.033,trace
+    return cost+(closing-soc)*charge*REFILL,trace
 
 
 def archived(store,day,rows,opening,closing,pack):
