@@ -18,3 +18,10 @@ for(const state of [{failed:true},{connected:false},{...data,dynamicPreview:{sta
 assert.match(card.innerHTML,/Plan expired/);
 render(data);
 assert.match(card.innerHTML,/£0.47/);
+render({...data,readings:{soc:{value:64,last_updated:new Date(Date.now()-1500000).toISOString()}},
+ dynamicPreview:{status:'SOC unavailable'}});
+assert.match(card.innerHTML,/25 minutes old/);
+render(data);
+assert.match(card.innerText,/Battery preview restored/);
+assert.match(card.innerText,/25 minutes old/);
+assert.ok(card.innerText.split('\n').length<=6);

@@ -14,10 +14,16 @@
       if (!response.ok) throw Error();
       const data = await response.json();
       if (!data.version) return;
-      if (!panel.isConnected) (header || document.body).after(panel);
+      if (!panel.isConnected) {
+        const slot = document.getElementById('updatePanel');
+        if (slot) slot.append(panel);
+        else if (header) header.after(panel);
+        else document.body.append(panel);
+      }
       const when = new Date(data.checked*1000).toLocaleString('en-GB',
         {timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-      label.textContent = 'Version '+data.version+' · '+data.message+' · '+when+' UK';
+      const delayed = Date.now()/1000-data.checked > 900;
+      label.textContent = 'Version '+data.version+' · '+(delayed?'Update check overdue':data.message)+' · '+when+' UK';
     } catch {
       label.textContent = 'Monitor unavailable. Retrying…';
     }
