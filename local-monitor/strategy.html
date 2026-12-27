@@ -39,7 +39,13 @@ function live(data){
  if(valid(p.agileRemainingExportKwh))h+=line('Remaining Agile export',k(p.agileRemainingExportKwh));
  h+=note('Solar estimate '+(valid(p.solarProxyKw)?fmt(p.solarProxyKw*1000,0)+' W':'unavailable')+(p.chargeZeroInferred?' · zero charging inferred':''));
  if(p.reviewCharging)h+=note('Charging opportunity flagged for review.');
- if(p.fixedSales)h+=sales(Object.entries(p.fixedSales).map(([start,kwh])=>({start,kwh})));
+ if(valid(p.target2330Pct))h+=line('Goal at 23:30',pct(p.target2330Pct));
+ if(valid(p.exportBreakEvenP))h+=note('Sell battery energy only above '+fmt(p.exportBreakEvenP,2)+'p/kWh after losses. Keep 20% for 19:00.');
+ for(const [label,slots] of [['Fixed',p.fixedSales],['Agile',p.agileSales]]){
+   if(!slots)continue;
+   const list=Object.entries(slots).sort(([a],[b])=>Number(a)-Number(b));
+   if(list.length)h+='<h3>'+label+' · planned exports</h3>'+sales(list.map(([start,kwh])=>({start,kwh})));
+ }
  el('live').innerHTML=h;
 }
 function forecasts(d){
@@ -63,7 +69,12 @@ function forecasts(d){
  for(const [name,p] of [['Fixed',b.fixed],['Agile',b.agile]]){
  plan+='<tr><td>'+name+'</td>'+(p?.status==='modelled'?'<td>'+pct(p.targetPct)+'</td><td>'+fmt(p.extraImportKwh)+'</td><td>'+fmt(p.exportKwh)+'</td><td>'+gb(p.marginGbp)+'</td>':'<td colspan="4">Pending · '+fmt(p?.priced,0)+'/36 prices</td>')+'</tr>';
  }
- plan+='</table>'+note('Energy in kWh. Extra gross margin versus buffered household use, before wear and rewards. Assumed import '+fmt(b.importP,1)+'p, fixed export '+fmt(b.fixedP,1)+'p per kWh. EV availability unverified.');
+ plan+='</table>';
+ if(b.agile?.status==='pending' && b.agile.priced>0){
+   const missing=a.intervals.filter(r=>time(r.start*1000)>='05:30' && time(r.start*1000)<'23:30' && !valid(b.agilePrices?.[String(r.start)]));
+   if(missing.length && missing.length<=6)plan+=note('Waiting for Agile · '+missing.map(r=>time(r.start*1000)+'–'+time((r.start+1800)*1000)).join(', ')+' UK');
+ }
+ plan+=note('Energy in kWh. Extra gross margin versus buffered household use, before wear and rewards. Assumed import '+fmt(b.importP,1)+'p, fixed export '+fmt(b.fixedP,1)+'p per kWh. EV availability unverified.');
  for(const [label,p] of [['Fixed',b.fixed],['Agile',b.agile]])if(p?.sales?.length)plan+='<details><summary>'+label+' export times</summary>'+sales(p.sales)+'</details>';
  plan+=line('Saved plans', ['initial','revised','final'].map((v,i)=>['19:00','22:00','23:00'][i]+(d.stages.includes(v)?' ✓':' · pending')).join('　'));
  const open=[...el('plans').querySelectorAll('details[open]')].map(x=>x.firstChild.textContent);

@@ -67,7 +67,8 @@ def preview(history,now):
         if prices is None:
             actual=hist.agile_prices(peak,'E')
             if len(actual)!=36:
-                raise Pending('Agile prices %d/36'%len(actual))
+                missing=[datetime.fromtimestamp(t,UK).strftime('%H:%M') for t in peak if t not in actual]
+                raise Pending('Agile prices %d/36'%len(actual)+(' | missing UK '+', '.join(missing) if len(missing)<=6 else ''))
             prices=[actual[t]/100 for t in peak]
         target,gain=choose(5,forecast,prices,len(slots)-36,battery)
         print(name,'05:30 target %',target,'forecast gain vs full pence',round(gain*100,2))
