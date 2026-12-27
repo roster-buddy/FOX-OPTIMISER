@@ -112,7 +112,7 @@ def show(label, values):
     print('Agile advantage vs VPP GBP',round(actual-agile,4))
 
 
-def run(db,now):
+def collect(db,now):
     h = accounting.read(db)
     evidence = observed_charging_slots(db)
     soc = db.execute("SELECT time,value FROM foxcloud_samples WHERE metric='soc' ORDER BY time").fetchall()
@@ -140,12 +140,10 @@ def run(db,now):
                 print(day,'skipped',exc)
         day += DAY
     db.rollback()
-    print('Hindsight only | region E | 12p fixed | no Pack on either alternative')
-    print('Home net demand inferred from Octopus and Fox flows. EV bills and standing charges excluded.')
-    print('3.5 kW average export cap on simulations only. No wear cost or instantaneous guarantee.')
-    print('VPP uses posted credit dates and supplier Home estimates. Unobserved slots use dated band rates if available.')
-    print('SOC step 1%, observed endpoints, 5% minimum, 20% at 19:00. EV holds discharge. Overnight grid charging only.')
-    print('Eligible before prices and feasibility',len(ready))
+    return ready,skipped
+
+
+def historical_prices(ready):
     prices = {}
     if ready:
         first = window(ready[0][0]).start
@@ -154,6 +152,18 @@ def run(db,now):
                 prices.update(agile_prices(range(max(first,end-672*1800),end,1800),'E'))
             except (OSError,ValueError,KeyError,TypeError):
                 print('Price batch unavailable ending',finance.london_date(end))
+    return prices
+
+
+def run(db,now):
+    ready,skipped = collect(db,now)
+    print('Hindsight only | region E | 12p fixed | no Pack on either alternative')
+    print('Home net demand inferred from Octopus and Fox flows. EV bills and standing charges excluded.')
+    print('3.5 kW average export cap on simulations only. No wear cost or instantaneous guarantee.')
+    print('VPP uses posted credit dates and supplier Home estimates. Unobserved slots use dated band rates if available.')
+    print('SOC step 1%, observed endpoints, 5% minimum, 20% at 19:00. EV holds discharge. Overnight grid charging only.')
+    print('Eligible before prices and feasibility',len(ready))
+    prices = historical_prices(ready)
     totals = {label:[] for label in MODELS}
     included = []
     for index,(day,rows,opening,closing,pack) in enumerate(ready,1):
