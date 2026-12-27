@@ -18,6 +18,7 @@ def minute(t):
 def schedule(energy, inputs, rates):
     """Allocate remaining energy above the buffered demand and reserve trajectory."""
     rows = inputs['rows']
+    threshold = inputs.get('importP',3.3)/EFFICIENCY**2
     slack, candidates = [], []
     for i,(t,net,hold,fraction) in enumerate(rows):
         if net < 0:
@@ -26,12 +27,12 @@ def schedule(energy, inputs, rates):
             energy -= net/EFFICIENCY
         floor = RESERVE if minute(t)<1140 else MINIMUM
         slack.append(energy-floor)
-        if not hold and net >= 0 and rates.get(str(t),0)>0:
+        if not hold and net >= 0 and rates.get(str(t),0)>threshold+1e-10:
             candidates.append(i)
     sales = {}
     for i in sorted(candidates,key=lambda j:(rates[str(rows[j][0])],j),reverse=True):
-        t,_,_,fraction = rows[i]
-        kwh = min(1.75*fraction,max(0,min(slack[i:]))*EFFICIENCY)
+        t,net,_,fraction = rows[i]
+        kwh = min(1.75*fraction,2.5*fraction-net,max(0,min(slack[i:]))*EFFICIENCY)
         if kwh > 1e-7:
             sales[t] = kwh
             for j in range(i,len(rows)):
@@ -126,7 +127,7 @@ def inputs(payload, now, demand, solar, start, blocked, buffer, import_p, *, ass
                 or any(e['start']<(t+1800)*1000 and e['end']>t*1000 for e in free))
         rows.append([t,(expected*(1+buffer/100)-pv)*fraction,hold,fraction])
     joined = any(e['start']<=now*1000<e['end'] for e in free)
-    return dict(rows=rows,ev=state,cheap=cheap,joined=joined,chargeZeroInferred=zero_inferred,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
+    return dict(rows=rows,importP=import_p,ev=state,cheap=cheap,joined=joined,chargeZeroInferred=zero_inferred,solarProxyKw=proxy,solarIssued=solar['issued'],asOf=now)
 
 
 def refresh(store, payload, now):
@@ -168,6 +169,8 @@ def refresh(store, payload, now):
         summary['status']='awaiting 05:30'
     else:
         summary['holdNow']=live['rows'][0][2]
+        summary['exportBreakEvenP']=round(live['importP']/EFFICIENCY**2,4)
+        summary['target2330Pct']=5
         summary['solarProxyKw']=live['solarProxyKw']
         summary['chargeZeroInferred']=live['chargeZeroInferred']
         summary['evPrecaution']=live['ev']=='unknown'
