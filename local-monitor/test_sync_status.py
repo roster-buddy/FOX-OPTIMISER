@@ -1,6 +1,7 @@
 from pathlib import Path
 import sqlite3
 import subprocess
+import shutil
 import unittest
 
 import accounting
@@ -31,10 +32,14 @@ class SyncTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync_status.record(db,'invalid','full',70)
 
+    @unittest.skipUnless(shutil.which("bash"), "Bash syntax checks run on the development host and CI")
+    def test_host_shell_syntax(self):
+        here=Path(__file__).parent
+        for name in ("sync_octopus.sh","install_sync_timer.sh","update-monitor","install_updates.sh"):
+            subprocess.run(["bash","-n",str(here/name)],check=True)
+
     def test_timer_and_host_script_contract(self):
         here=Path(__file__).parent
-        for name in ('sync_octopus.sh','install_sync_timer.sh'):
-            subprocess.run(['bash','-n',str(here/name)],check=True)
         timer=(here/'fox-optimiser-sync.timer').read_text()
         service=(here/'fox-optimiser-sync.service').read_text()
         self.assertIn('OnCalendar=*-*-* 10:15:00 Europe/London',timer)

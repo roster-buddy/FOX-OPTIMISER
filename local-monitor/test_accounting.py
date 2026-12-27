@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
+import shutil
 import unittest
 import accounting
 
@@ -51,6 +52,7 @@ class AccountingTests(unittest.TestCase):
             accounting.save(db,readings,now)
             self.assertAlmostEqual(accounting.read(db)['providerDays'][0]['importCost'],0.96)
 
+    @unittest.skipUnless(shutil.which("node"), "Node integration runs on the development host and CI")
     def test_midnight_records_cannot_fill_2330_day_until_adjacent_batch(self):
         with sqlite3.connect(':memory:') as db:
             accounting.initialize(db)
