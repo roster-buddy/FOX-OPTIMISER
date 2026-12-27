@@ -54,14 +54,16 @@ function live(data){
  const p=data.dynamicPreview||{}, age=Date.now()/1000-p.asOf;
  const ok=data.connected&&p.status==='preview'&&age>=-5&&age<180;
  preview=ok?p:null;
- const soc=ok?p.socPct:null;
  const raw=data.readings?.soc, stamp=Date.parse(raw?.last_reported||raw?.last_updated);
+ const soc=data.connected&&valid(raw?.value)&&raw.value>=0&&raw.value<=100?raw.value:null;
  if(valid(raw?.value)&&raw.value>=0&&raw.value<=100&&valid(stamp)){
    lastSoc={value:raw.value,stamp};
    try{sessionStorage.setItem('fox.lastSoc',JSON.stringify(lastSoc))}catch{}
  }
  const reported=valid(stamp)?'Reported '+new Date(stamp).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Time unknown';
  let h='<h2>Today · Battery</h2>'+ohme(data);
+ if(valid(soc))h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>'+reported+'</small></div><div class="bar"><div style="width:'+soc+'%"></div></div>';
+ if(valid(soc)&&Date.now()-stamp>1200000)h+=note('Battery sensor report older than 20 minutes.');
  if(!ok){
  const reason=data.failed?'HomeClaw request timed out or failed':!data.connected?(data.error==='Starting'?'Monitor starting':'Home Assistant refresh failed'):
  p.status==='preview'?(age< -5?'Check device clocks':'Plan expired · '+fmt(age/60,1)+' minutes old'):
@@ -72,9 +74,10 @@ function live(data){
  recordRefresh(detail);
  const cached=valid(lastSoc?.value)&&valid(lastSoc?.stamp);
  const stampText=cached?new Date(lastSoc.stamp).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'';
- el('live').innerHTML=h+(cached?'<b class="big">'+pct(lastSoc.value)+'</b>'+note('Last reported '+stampText+' · not live'):note('No recent charge reading'))+'<span class="tag">'+detail+'</span>'+note('Sales hidden until the plan refreshes.');return}
+ el('live').innerHTML=h+(valid(soc)?'':cached?'<b class="big">'+pct(lastSoc.value)+'</b>'+note('Last reported '+stampText+' · not live'):note('No recent charge reading'))+'<span class="tag">'+detail+'</span>'+note('Sales hidden until the plan refreshes.');return}
  recordRefresh('');
- h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>'+reported+'</small></div><div class="bar"><div style="width:'+Math.max(0,Math.min(100,soc))+'%"></div></div>';
+ if(!valid(soc))h+=note('Live battery percentage unavailable.');
+ h+=note('Simulation calculated '+time(p.asOf*1000)+' · starting SOC '+pct(p.socPct));
  if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV status unknown')+'</span>';
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
  h+=line('Discharge now',p.holdNow?'On hold':'Allowed');
