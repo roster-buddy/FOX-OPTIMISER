@@ -138,6 +138,12 @@ function solarAccuracy(report){
  for(const w of report.windows)h+='<tr><td>'+w.days+' days</td><td>'+w.count+'</td><td>'+value(w.mae)+'</td><td>'+bias(w.bias)+'</td></tr>';
  h+='</table>'+note('All errors in kWh. Positive bias means the evening forecast overestimated solar, which can leave the battery short.');
  const w=report.windows.find(x=>x.days===30);
+ if(w?.split?.length){
+   h+='<h3>Before and after noon · 30 days</h3>'+note('London time. Each row uses days with complete Meter 2 coverage and a saved forecast for that stage.');
+   h+='<table><tr><th>Forecast</th><th>Period</th><th>Days</th><th>Mean absolute error</th><th>Bias</th></tr>';
+   for(const x of w.split)h+='<tr><td>'+(x.source==='final'?'23:00':'Evening')+'</td><td>'+(x.period==='morning'?'Before noon':'From noon')+'</td><td>'+x.count+'</td><td>'+value(x.mae)+'</td><td>'+bias(x.bias)+'</td></tr>';
+   h+='</table>';
+ }
  if(w?.paired)h+=line('Mean absolute error on '+w.paired+' shared days in the last 30','Evening '+value(w.pairedEvening)+' · 23:00 plan '+value(w.pairedFinal)+' kWh');
  else h+=note('Waiting for a saved 23:00 solar profile and matching Meter 2 readings to compare planning times.');
  h+='<details '+(open?'open':'')+'><summary>Daily comparisons · kWh</summary>'+note('Evening uses the first forecast saved from 19:00. A dash means no saved profile. Days with missing Meter 2 half-hours are excluded.')+'<table><tr><th>Date</th><th>Evening</th><th>23:00 plan</th><th>Meter 2</th></tr>';
