@@ -12,7 +12,7 @@
 <section class="card hero" id="live">Waiting for battery readings…</section>
 <section class="card" id="forecast">Waiting for forecasts…</section>
 <section class="card single" id="plans"></section>
-<section class="card" id="money">Loading recovery…</section>
+<section class="card" id="recovery"><div id="money">Loading recovery…</div><p class="warn" id="recoveryStatus"></p></section>
 <section class="card"><div class="row"><h2>VPP comparison</h2><select aria-label="Comparison date" id="days"></select></div><div id="scores"></div></section>
 </div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Live display refreshes every 15 seconds; forecasts and history refresh every minute.</p>
 <details><summary>Refresh history</summary><p id="interruptions" class="note">No interruptions observed in this tab.</p></details>
@@ -178,16 +178,46 @@ function comparison(){
 el('days').onchange=comparison;
 async function get(path){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),path==='accounting'?45000:12000);
- try{const res=await fetch('/api/'+path,{cache:'no-store',signal:controller.signal});if(!res.ok)throw Error();return await res.json()}
+ try{const res=await fetch('/api/'+path,{cache:'no-store',signal:controller.signal});if(!res.ok)throw Object.assign(Error(),{status:res.status});return await res.json()}
  finally{clearTimeout(timer)}
 }
 let liveRequest=null,historyBusy=false;
 function refreshLive(){
  if(liveRequest)return liveRequest;
- liveRequest=get('live').then(data=>{live(data);el('status').textContent='Battery checked '+time(Date.now())+' · London';el('status').className='note';}).catch(err=>{live({failed:true});el('status').textContent='Live refresh failed · retrying';el('status').className='warn';throw err}).finally(()=>{liveRequest=null});
+ liveRequest=get('live').then(data=>{live(data);const fresh=data.connected&&valid(data.fetched_at)&&Date.now()/1000-data.fetched_at<=120;
+ el('status').textContent=fresh?'Home Assistant read '+time(data.fetched_at*1000)+' · London':'Home Assistant update delayed or unavailable';
+ el('status').className=fresh?'note':'warn';}).catch(err=>{live({failed:true});el('status').textContent='Live refresh failed · retrying';el('status').className='warn';throw err}).finally(()=>{liveRequest=null});
  return liveRequest;
 }
+let recoveryBusy=false;
+async function refreshRecovery(){
+ if(recoveryBusy)return;
+ recoveryBusy=true;
+ const status=el('recoveryStatus');
+ try{
+   for(let attempt=0;attempt<2;attempt++){
+     try{
+       const data=await get('accounting');
+       if(data.reportFailures?.includes('Battery recovery')&&!data.investmentRecovery)throw Error();
+       money(data);
+       status.textContent=data.cachedReport?'Showing cached figures. Checking again next minute.':'';
+       return;
+     }catch(error){
+       const slow=error.name==='AbortError'||error.status===503;
+       if(!attempt&&slow){
+         status.textContent='Recovery report delayed. Retrying in 10 seconds.';
+         await new Promise(resolve=>setTimeout(resolve,10000));
+         continue;
+       }
+       if(!el('money').querySelector('h2'))el('money').textContent='Investment recovery';
+       const reason=error.name==='AbortError'?'timed out':error.status===503?'temporarily unavailable':'failed';
+       status.textContent='Recovery refresh '+reason+'. Any figures shown are from an earlier report. Retrying next minute.';
+     }
+   }
+ }finally{recoveryBusy=false}
+}
 async function refresh(){
+ refreshRecovery();
  const getLive=refreshLive();
  if(historyBusy){await getLive.catch(()=>{});return;}
  historyBusy=true;
@@ -198,12 +228,8 @@ async function refresh(){
  forecasts(d);scores=d.scores;const old=el('days').value;
  el('days').replaceChildren(...scores.map(x=>new Option(day(x.day),x.day)));
  el('days').hidden=!scores.length;if(scores.some(s=>s.day===old))el('days').value=old;comparison();
- }),get('accounting').then(money)]);
- const errors=results.some(r=>r.status==='rejected');
- if(results[2].status==='rejected')el('money').textContent='Recovery unavailable. Retrying next minute.';
+ })]);
  if(results[1].status==='rejected')el('plans').textContent='Overnight estimate unavailable. Refresh to retry.';
- el('status').textContent=errors?'Refresh incomplete · previous figures may be stale':'Updated '+time(Date.now())+' · London';
- el('status').className=errors?'warn':'note';
  historyBusy=false;
 }
 el('refresh').onclick=refresh;refresh();setInterval(refresh,60000);setInterval(()=>refreshLive().catch(()=>{}),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive().catch(()=>{})});
