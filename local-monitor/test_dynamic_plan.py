@@ -160,6 +160,32 @@ class OhmePreviewTests(unittest.TestCase):
         self.assertIn(self.times[-1], blocked)
         self.assertIn(start, blocked_times(self.times, '23:30-05:26', now=start+26*60-1))
 
+    def test_unchanged_unplugged_is_preview_only(self):
+        self.payload['fetched_at']=self.ts
+        for key,age in [('ev_status',218),('ev_power',281)]:
+            self.r[key]['last_reported']=datetime.fromtimestamp(self.ts-age*60,d.UK).isoformat()
+        self.r['ev_charge_mode']=dict(status='unavailable')
+        self.r['ev_charge_slots']=dict(status='unavailable')
+        v.freeze(self.db,self.plan,datetime.fromisoformat(self.plan['issued']))
+        result=self.preview()
+        self.assertTrue(result['evAssumedUnplugged'])
+        self.assertFalse(result['holdNow'] or result['evPrecaution'])
+        self.assertEqual(d.classify(self.payload,self.ts)[0],'unknown')
+        raw=self.db.execute('SELECT detail FROM dynamic_inputs').fetchone()[0]
+        self.assertTrue(json.loads(raw)['rows'][0][2])
+        self.r['ev_charge_slots']=dict(value='12:15-12:30',status='available')
+        self.assertTrue(self.preview()['holdNow'])
+        del self.r['ev_charge_slots']
+        for key,field,value in [('ev_power','value',1),('ev_power','value',False),
+                                ('ev_power','status','unavailable'),('ev_status','value','plugged_in'),
+                                ('ev_status','last_reported',datetime.fromtimestamp(self.ts-90000,d.UK).isoformat())]:
+            old=self.r[key][field]
+            self.r[key][field]=value
+            self.assertTrue(self.preview()['holdNow'])
+            self.r[key][field]=old
+        self.payload['fetched_at']=self.ts-121
+        self.assertTrue(self.preview()['holdNow'])
+
     def test_protected_load(self):
         self.r['ev_charge_slots'] = dict(value='12:15-12:30')
         before = self.preview()

@@ -67,7 +67,7 @@ def last_unplugged(payload, now):
         return None
     readings = payload['readings']
     status, watts = (readings.get(k, {}) for k in ('ev_status', 'ev_power'))
-    if (status.get('value') != 'unplugged' or watts.get('value') != 0
+    if (status.get('value') != 'unplugged' or type(watts.get('value')) not in (int,float) or watts.get('value') != 0
             or str(watts.get('unit')).lower() not in ('kw', 'w')):
         return None
     stamps = [timestamp(r) for r in (status, watts) if r.get('status') == 'available']
@@ -178,6 +178,16 @@ def refresh(store, payload, now):
     stale_pair = age is not None and live['ev']=='unknown'
     if stale_pair:
         summary['ev']='unplugged_last_reported_unverified'
+    # Only the live simulation can assume an unchanged unplugged pair.
+    # A recent HA fetch does not prove the charger is online. Replay stays conservative.
+    fetched = payload.get('fetched_at')
+    assumed = (stale_pair and age <= 86400 and type(fetched) in (int,float)
+               and 0 <= now-fetched <= 120 and payload.get('connected') is True)
+    if assumed:
+        live = inputs(payload,now,demand,solar,now,blocked,plan.get('bufferPct',10),
+                      plan.get('importP',3.3),assume_idle=True)
+        summary['ev']='assumed_unplugged'
+        summary['evAssumedUnplugged']=True
     summary['previewVersion']=2
     if soc is None or not 0<=soc<=100:
         summary['status']='SOC unavailable'
@@ -199,11 +209,11 @@ def refresh(store, payload, now):
                        capacityKwh=CAPACITY,chargeEfficiency=EFFICIENCY)
         summary['solarProxyKw']=live['solarProxyKw']
         summary['chargeZeroInferred']=live['chargeZeroInferred']
-        summary['evPrecaution']=live['ev']=='unknown'
+        summary['evPrecaution']=live['ev']=='unknown' and not assumed
         summary['joinedSessionNow']=live['joined']
         summary['reviewCharging']=live['cheap'] or live['joined']
         rates = {str(t):plan.get('fixedP',12) for t,_,_,_ in live['rows']}
-        if stale_pair:
+        if stale_pair and not assumed:
             # Display only. Never persist this assumption in pre-slot replay inputs.
             idle = inputs(payload,now,demand,solar,now,blocked,plan.get('bufferPct',10),
                           plan.get('importP',3.3),assume_idle=True)
