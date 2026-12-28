@@ -184,21 +184,22 @@ class KrakenTests(unittest.TestCase):
                       [*entries,reversed_tx,other]],pageInfo=dict(hasNextPage=False,endCursor=None))))
         with patch.object(kraken,'request',return_value=response):
             rows=kraken_rewards.read_transactions(kraken.request,'token','account','2026-10-05')
-        self.assertEqual(len(rows),4)
+        self.assertEqual(len(rows),5)
         with sqlite3.connect(':memory:') as db:
             credits.save(db,[dict(id='manual-a',day=d,kind='charge-pack',gbp=.81),
                              dict(id='manual-b',day='2026-11-02',kind='charge-pack',gbp=.42)])
             kraken_rewards.save(db,rows);kraken_rewards.save(db,rows)
             result=accounting.read(db)
-            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),2.04)
+            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),3.04)
             self.assertEqual(result['creditConflicts'],[])
             # Conflicting API evidence does not get added to the statement sum.
             kraken_rewards.save(db,[('c','2026-11-02',44,1)])
             result=accounting.read(db)
-            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),2.04)
+            self.assertAlmostEqual(sum(c['gbp'] for c in result['billCredits']),3.04)
             self.assertEqual(result['creditConflicts'][0]['day'],'2026-11-02')
             r=finance.report(result,finance.civil_start(date(2026,12,1)))
             self.assertAlmostEqual(r['lifetime']['chargePackCreditGbp'],2.04)
+            self.assertEqual(r['lifetime']['weekendHappyHourCreditGbp'],1)
             self.assertIsNone(r['days'][-1]['chargePackCreditGbp'])
 
     def test_posted_credits_status_and_snapshot(self):
@@ -221,25 +222,26 @@ class KrakenTests(unittest.TestCase):
                 return kraken_rewards.read_transactions(kraken.request,'token','account','2026-10-05')
         with sqlite3.connect(':memory:') as db:
             rows=read(entries)
-            self.assertEqual(len(rows),5)
+            self.assertEqual(len(rows),6)
             kraken_rewards.save(db,rows,snapshot=True)
             h=accounting.read(db)
-            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),3.72)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),5.21)
             self.assertEqual(h['pendingBillCredits'],[])
             # Match manually recorded statement evidence without counting it twice.
             credits.save(db,[dict(id='manual-pack',day='2026-12-03',kind='charge-pack',gbp=.77)])
-            self.assertAlmostEqual(sum(c['gbp'] for c in accounting.read(db)['billCredits']),3.72)
+            self.assertAlmostEqual(sum(c['gbp'] for c in accounting.read(db)['billCredits']),5.21)
             entries[0]['isIssued']=True
             entries[2]['isIssued']=True
             kraken_rewards.save(db,read(entries),snapshot=True)
             h=accounting.read(db)
-            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),3.72)
+            self.assertAlmostEqual(sum(c['gbp'] for c in h['billCredits']),5.21)
             self.assertEqual(h['pendingBillCredits'],[])
             entries[0]['isReversed']=True
             kraken_rewards.save(db,read([x for x in entries if x['id']!='pack2']),snapshot=True)
             h=accounting.read(db)
             self.assertEqual(h['pendingBillCredits'],[])
-            self.assertEqual(h['billCredits'],[dict(day='2026-12-03',kind='octopoints',gbp=2.18)])
+            self.assertEqual(h['billCredits'],[dict(day='2026-12-03',kind='octopoints',gbp=2.18),
+                                               dict(day='2026-12-03',kind='weekend-happy-hour',gbp=1.49)])
 
     def test_auth_no_redirect_and_requests_only_to_fixed_origin(self):
         from io import BytesIO

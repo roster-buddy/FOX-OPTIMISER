@@ -199,7 +199,12 @@ def reconcile_statements(history):
 def report(history, now):
     days = daily_meter(history, now)
     months = sorted({d['day'][:7] for d in days}, reverse=True)
-    return dict(installation=INSTALLATION.isoformat(), days=days,
+    from collections import Counter
+    earlier=Counter()
+    for item in history.get('billCredits',[]):
+        if item['kind']=='weekend-happy-hour' and item['day']<INSTALLATION.isoformat():
+            earlier[item['day']]+=item['gbp']
+    return dict(earlierHappyHourGbp=dict(earlier),installation=INSTALLATION.isoformat(), days=days,
                 months=[dict(month=m, **summarize([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=summarize(days), baselinePence=12, targetGbp=4800,
                 statements=reconcile_statements(history),creditConflicts=history.get('creditConflicts',[]),

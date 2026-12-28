@@ -299,6 +299,8 @@
       }
       paragraph(output,'Measured import: '+kwh(info.import.kwh)+' ('+info.import.measuredDays+' complete days); measured export: '+kwh(info.export.kwh)+' ('+info.export.measuredDays+' complete days). Import and export subtotals can cover different dates; the P&L uses only matched complete days.');
       if(estimate)paragraph(output,'Supplier-calculated interval estimates include the supplier’s Home/EV low and standard billing categories. They are not final bill amounts, physical EV-meter data or battery savings. Posted credits included in net with standing: '+fmt(info.creditsIncludedInNetWithStandingGbp)+'. Posted credits outside that matched subtotal: '+fmt(info.creditsOutsideNetWithStandingGbp)+'. No future rewards are assumed; historical rewards are retained after switching to Outgoing Agile.');
+      if(selection.value==='all')for(const [day,amount] of Object.entries(finance.earlierHappyHourGbp||{}))
+        paragraph(output,'Weekend Happy Hour · '+day+' · '+fmt(amount)+' before reporting period · excluded from totals');
       for(const conflict of finance.creditConflicts||[]){
         if(selection.value==='all'||conflict.day.startsWith(selection.value))
           paragraph(output,'Reward reconciliation needed on '+conflict.day+': statement '+fmt(conflict.statementGbp)+'; API '+fmt(conflict.apiGbp)+'. Statement amount retained; no duplicate credited.');
