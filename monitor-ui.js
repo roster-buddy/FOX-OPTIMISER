@@ -291,6 +291,7 @@
         ['Metered export vs 12p',fmt(info.exportVs12pGbp),info.exportVs12pGbpDays+'/'+info.days+' priced days · all export, not battery profit'],
         ['Standing charges',fmt(info.standingUsedGbp??info.standingGbp),(info.standingUsedGbpDays??info.standingGbpDays)+'/'+info.days+' provider dates · estimated where necessary'],
         ['Posted Charge Pack credits',fmt(info.chargePackCreditGbp),info.chargePackCreditGbpDays+' dated credit days · missing credits unknown'],
+        ['Weekend Happy Hour',fmt(info.weekendHappyHourCreditGbp??null),'Posted account credits · excluded from battery recovery'],
         ['Posted redeemed Octopoints',fmt(info.octopointsCreditGbp??null),'Account credit on posting date'],
       ]){
         const tile=document.createElement('div');tile.style.cssText='background:#1a334a;padding:12px;border-radius:9px;overflow-wrap:anywhere';tiles.append(tile);

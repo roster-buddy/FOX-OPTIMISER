@@ -1,6 +1,6 @@
 """Read-only posted Octopus account credits, with statement issuance retained as provenance.
 
-Recognise only explicit Charge Pack rewards and redeemed points. Reversed or
+Recognise only explicit Charge Pack rewards, Weekend Happy Hour and redeemed points. Reversed or
 held entries never count. A posted credit need not be issued on a billing
 document to affect the account balance. Reconcile by category/date/amount.
 """
@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 import accounting
 
-TITLES={'charge pack reward':'charge-pack','points redeemed for account credit':'octopoints'}
+TITLES={'weekend happy hour':'weekend-happy-hour','charge pack reward':'charge-pack','points redeemed for account credit':'octopoints'}
 QUERY='''query($account:String!,$cursor:String){
  account(accountNumber:$account){transactions(first:100,after:$cursor){
  edges{node{__typename ... on Credit{id postedDate title amount isIssued isReversed isHeld}}}

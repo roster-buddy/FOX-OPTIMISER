@@ -117,7 +117,8 @@ def daily_meter(history, now):
         row['standingGbp']=standing[0] if len(standing)==1 else None
         row['chargePackCreditGbp']=credits_by_day.get((row['day'],'charge-pack'))
         row['octopointsCreditGbp']=credits_by_day.get((row['day'],'octopoints'))
-        credit_values=[row[k] for k in ('chargePackCreditGbp','octopointsCreditGbp') if row[k] is not None]
+        row['weekendHappyHourCreditGbp']=credits_by_day.get((row['day'],'weekend-happy-hour'))
+        credit_values=[row[k] for k in ('chargePackCreditGbp','octopointsCreditGbp','weekendHappyHourCreditGbp') if row[k] is not None]
         row['accountCreditGbp']=sum(credit_values) if credit_values else None
         row['pendingAccountCreditGbp']=pending_by_day.get(row['day'])
         # Supplier estimates remain distinct from the verified P&L and never
@@ -145,7 +146,7 @@ def daily_meter(history, now):
 
 def summarize(days):
     result = dict(days=len(days))
-    for key in ('pnlGbp','exportVs12pGbp','standingGbp','chargePackCreditGbp','octopointsCreditGbp','accountCreditGbp','pendingAccountCreditGbp','estimatedStandingGbp','knownCreditIncludedGbp','netEnergyWithKnownCreditsGbp','netWithStandingAndCreditsGbp','standingUsedGbp'):
+    for key in ('pnlGbp','exportVs12pGbp','standingGbp','chargePackCreditGbp','octopointsCreditGbp','weekendHappyHourCreditGbp','accountCreditGbp','pendingAccountCreditGbp','estimatedStandingGbp','knownCreditIncludedGbp','netEnergyWithKnownCreditsGbp','netWithStandingAndCreditsGbp','standingUsedGbp'):
         vals = [d[key] for d in days if d[key] is not None]
         result[key] = sum(vals) if vals else None
         result[key+'Days'] = len(vals)
@@ -202,7 +203,7 @@ def report(history, now):
                 months=[dict(month=m, **summarize([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=summarize(days), baselinePence=12, targetGbp=4800,
                 statements=reconcile_statements(history),creditConflicts=history.get('creditConflicts',[]),
-                credits=dict(gbp=summarize(days)['accountCreditGbp'], pendingGbp=summarize(days)['pendingAccountCreditGbp'], reason='Posted Charge Pack and redeemed points credits are included on matched days, regardless of billing-document issuance. Held and reversed credits are excluded.'),
+                credits=dict(gbp=summarize(days)['accountCreditGbp'], pendingGbp=summarize(days)['pendingAccountCreditGbp'], reason='Posted Charge Pack, Weekend Happy Hour and redeemed points credits are included on matched days, regardless of billing-document issuance. Held and reversed credits are excluded.'),
                 battery=dict(verifiedSavingsGbp=None, remainingGbp=None,
                              knownChargePackRewardsGbp=summarize(days)['chargePackCreditGbp'],
                              reason='House-only flows, verified battery charge costs and opening energy inventory are not yet available.'))
