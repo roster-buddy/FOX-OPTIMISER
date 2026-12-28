@@ -158,6 +158,10 @@ def compare(db, store, demand, buffer_pct=10, import_p=3.3, fixed_p=12, region='
         store.execute('CREATE TABLE IF NOT EXISTS export_demo(day TEXT PRIMARY KEY, detail TEXT)')
         store.execute('INSERT OR REPLACE INTO export_demo VALUES (?,?)',
                       (demand['day'],json.dumps(result,allow_nan=False)))
+    # Freeze the actual input to the plan, before later weather revisions.
+    if demand.get('solarIssued'):
+        result['solarIssued']=demand['solarIssued']
+        result['solarProfile']={str(r['start']):r['solarKwh'] for r in intervals}
     freeze(store,result,datetime.now(UK))
     try:
         price_tail.refresh_today(store,datetime.now(UK),region,agile_prices)

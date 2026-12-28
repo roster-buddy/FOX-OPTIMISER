@@ -12,6 +12,7 @@
 <section class="card hero" id="live">Waiting for battery readings…</section>
 <section class="card" id="forecast">Waiting for forecasts…</section>
 <section class="card single" id="plans"></section>
+<section class="card single" id="solarAccuracy">Waiting for solar history…</section>
 <section class="card" id="recovery"><div id="money">Loading recovery…</div><p class="warn" id="recoveryStatus"></p></section>
 <section class="card"><div class="row"><h2>VPP comparison</h2><select aria-label="Comparison date" id="days"></select></div><div id="scores"></div></section>
 </div><p class="note">London time · Solar forecasts use Open-Meteo and Meter 2. Export earnings use Octopus meter readings. Live display refreshes every 15 seconds; forecasts and history refresh every minute.</p>
@@ -120,7 +121,31 @@ function live(data){
  h+='<details '+(open?'open':'')+'><summary>Export times and assumptions</summary>'+more+note('Gross income before charging costs. Sell above '+fmt(p.exportBreakEvenP,2)+'p/kWh. Includes the demand buffer when planning sales.')+'</details>';
  el('live').innerHTML=h;
 }
+function solarAccuracy(report){
+ const box=el('solarAccuracy'), open=box.querySelector('details[open]');
+ let h='<h2>Solar forecast accuracy</h2>';
+ if(!report?.rows?.length){box.innerHTML=h+note('Waiting for a completed day with a saved evening forecast.');return}
+ const value=x=>valid(x)?fmt(x,2):'—';
+ const bias=x=>valid(x)?(x>0?'+':'')+value(x):'—';
+ const recent=report.rows.find(r=>valid(r.actual)&&valid(r.evening));
+ if(recent){
+   h+=note('Latest comparison · '+day(recent.day))+'<div class="tiles">'+tile('Evening forecast',k(recent.evening))+tile('Meter 2 generation',k(recent.actual))+'</div>';
+   const delta=recent.evening-recent.actual;
+   h+=line('Forecast difference',Math.abs(delta)<.005?'Within 0.01 kWh':value(Math.abs(delta))+' kWh '+(delta>0?'too high':'too low'));
+ }
+ h+=note('Checked '+day(report.asOf)+' · Completed days only, 03:00–22:00 UTC. Meter 2 generation is estimated from power samples.');
+ h+='<table><tr><th>Period</th><th>Days scored</th><th>Mean absolute error</th><th>Bias</th></tr>';
+ for(const w of report.windows)h+='<tr><td>'+w.days+' days</td><td>'+w.count+'</td><td>'+value(w.mae)+'</td><td>'+bias(w.bias)+'</td></tr>';
+ h+='</table>'+note('All errors in kWh. Positive bias means the evening forecast overestimated solar, which can leave the battery short.');
+ const w=report.windows.find(x=>x.days===30);
+ if(w?.paired)h+=line('Mean absolute error on '+w.paired+' shared days in the last 30','Evening '+value(w.pairedEvening)+' · 23:00 plan '+value(w.pairedFinal)+' kWh');
+ else h+=note('Waiting for a saved 23:00 solar profile and matching Meter 2 readings to compare planning times.');
+ h+='<details '+(open?'open':'')+'><summary>Daily comparisons · kWh</summary>'+note('Evening uses the first forecast saved from 19:00. A dash means no saved profile. Days with missing Meter 2 half-hours are excluded.')+'<table><tr><th>Date</th><th>Evening</th><th>23:00 plan</th><th>Meter 2</th></tr>';
+ for(const row of report.rows)h+='<tr><td>'+day(row.day)+'</td><td>'+value(row.evening)+'</td><td>'+value(row.final)+'</td><td>'+(row.missing?row.missing+' gaps':value(row.actual))+'</td></tr>';
+ box.innerHTML=h+'</table></details>';
+}
 function forecasts(d){
+ solarAccuracy(d.solarAccuracy);
  const s=d.solar, a=d.demand, b=d.export;
  let h='<h2>Tomorrow · '+day(d.tomorrow)+'</h2>';
  if(!s){el('forecast').innerHTML=h+note('Waiting for the hourly solar forecast.');el('plans').textContent='No export simulation yet.';return}
