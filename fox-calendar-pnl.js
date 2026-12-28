@@ -42,16 +42,16 @@ function monthBenefits(reports,year,month){
 }
 function recoverySummary(reports,year,month){
  const days=new Date(Date.UTC(year,month+1,0)).getUTCDate();
- let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,points=0,pending=0,pendingPack=0,pendingPoints=0,count=0,complete=0;
+ let net=0,house=0,solar=0,exports=0,charge=0,rewards=0,points=0,happy=0,pending=0,pendingPack=0,pendingPoints=0,count=0,complete=0;
  for(let day=1;day<=days;day++){
   const key=year+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   const r=reports.get(key);if(!r)continue;
   pending+=r.pendingCreditGbp??0;pendingPack+=r.pendingChargePackGbp??0;pendingPoints+=r.pendingOctopointsGbp??0;
   if(!Number.isFinite(r.recoveryGbp))continue;
   net+=r.recoveryGbp;house+=r.batteryHouseGrossGbp;solar+=r.solarHouseGrossGbp;
-  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;points+=r.octopointsCreditGbp??0;count++;if(r.complete)complete++;
+  exports+=r.exportGbp;charge+=r.gridChargeCostGbp;rewards+=r.chargePackRewardGbp??0;happy+=r.weekendHappyHourCreditGbp??0;points+=r.octopointsCreditGbp??0;count++;if(r.complete)complete++;
  }
- return {net:count?net:null,house,solar,exports,charge,rewards,points,pending,pendingPack,pendingPoints,count,complete,days};
+ return {net:count?net:null,house,solar,exports,charge,rewards,points,happy,pending,pendingPack,pendingPoints,count,complete,days};
 }
 const api={dayResult,monthSummary,monthBenefits,recoverySummary};
 if(node){module.exports=api;return;}
@@ -76,7 +76,7 @@ function render(){
  if(s.count||s.pending){
   const extra=document.createElement('p');extra.className='fox-month-benefits';
   extra.textContent=s.count?'Battery household avoided cost '+cash(s.house)+' · Separate solar household estimate (not in recovery) '+cash(s.solar)+
-   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Posted redeemed Octopoints '+cash(s.points)+'.':'';
+   ' · Export earnings '+cash(s.exports)+' · Less grid battery charging '+cash(s.charge)+' · Posted Charge Pack rewards '+cash(s.rewards)+' · Weekend Happy Hour '+cash(s.happy)+' · Posted redeemed Octopoints '+cash(s.points)+'.':'';
   if(s.pending)extra.textContent+=' Awaiting issue (not counted): '+cash(s.pending)+' · Charge Pack '+cash(s.pendingPack)+' · Octopoints '+cash(s.pendingPoints)+'.';
   extra.textContent=extra.textContent.split(' · ').join('\n');
   const details=document.createElement('details'),label=document.createElement('summary');

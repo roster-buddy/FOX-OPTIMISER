@@ -26,7 +26,7 @@ ASSUMPTIONS = [
     'Supplier EV-billed intervals or intervals with observed Ohme charging receive no household benefit. Absence of EV evidence does not establish physical EV exclusion.',
     'Third-party solar-to-house is reported separately, not added to recovery. The negative external meter 2 reading is a candidate source only where the meter and load approximately reconcile.',
     'Charging debits use energy acquired, not discharged energy; this includes observed charging losses over time but cannot validate conversion efficiency. Opening/closing storage inventory is unvalued.',
-    'Posted Charge Pack rewards and redeemed points are added once on their provider posting date, regardless of billing-document issuance; held or reversed credits are excluded. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
+    'Posted Charge Pack rewards, Weekend Happy Hour credits attributed to battery use, and redeemed points are added once on their provider posting date, regardless of billing-document issuance; held or reversed credits are excluded. No future rewards are assumed. Ordinary household grid purchases, EV billing costs and standing charges stay outside recovery. No separate solar opportunity debit when counting all actual solar earnings in combined system recovery.',
     'Confirmed zero export needs no price. Unpriced positive exports are reported in kWh only. All priced Octopus meter exports are counted independently, even with no battery samples. Partial dates may omit battery costs or benefits; no extrapolation or break-even prediction.',
 ]
 
@@ -128,6 +128,7 @@ def aggregate(days):
                 rewardDays=sum(d.get('rewardCount',0)>0 for d in used),
                 rewardCount=sum(d.get('rewardCount',0) for d in used),
                 chargePackRewardGbp=sum(d.get('chargePackRewardGbp',0) for d in days),
+                weekendHappyHourCreditGbp=sum(d.get('weekendHappyHourCreditGbp',0) for d in days),
                 octopointsCreditGbp=sum(d.get('octopointsCreditGbp',0) for d in days),
                 pendingCreditCount=sum(d.get('pendingCreditCount',0) for d in days),
                 pendingChargePackGbp=sum(d.get('pendingChargePackGbp',0) for d in days),
@@ -295,7 +296,7 @@ def report(db, history, now, ohme_evidence=None):
     rewards={}
     for pending,key in ((False,'billCredits'),(True,'pendingBillCredits')):
         for item in history.get(key,[]):
-            if item.get('kind') in ('charge-pack','octopoints') and math.isfinite(item['gbp']):
+            if item.get('kind') in ('charge-pack','octopoints','weekend-happy-hour') and math.isfinite(item['gbp']):
                 rewards.setdefault(item['day'],[]).append((item['kind'],item['gbp'],pending))
     if today >= first:
         start = finance.boundary(first-timedelta(days=1))
@@ -360,6 +361,7 @@ def report(db, history, now, ohme_evidence=None):
             pending_lines=[(kind,value) for kind,value,unissued in reward_lines if unissued]
             reward=sum(value for _,value in issued_lines)
             pack=sum(value for kind,value in issued_lines if kind=='charge-pack')
+            happy=sum(value for kind,value in issued_lines if kind=='weekend-happy-hour')
             points=sum(value for kind,value in issued_lines if kind=='octopoints')
             pending_pack=sum(value for kind,value in pending_lines if kind=='charge-pack')
             pending_points=sum(value for kind,value in pending_lines if kind=='octopoints')
@@ -375,9 +377,9 @@ def report(db, history, now, ohme_evidence=None):
                              unpricedExportKwh=unpriced_export,
                              exportIntervals=len(export_values),foxIntervals=fox_count,meterImportIntervals=import_count,
                              meterExportIntervals=export_count,supplierIntervals=estimate_count,
-                             rewardCount=len(issued_lines),chargePackRewardGbp=pack,octopointsCreditGbp=points,
+                             rewardCount=len(issued_lines),chargePackRewardGbp=pack,weekendHappyHourCreditGbp=happy,octopointsCreditGbp=points,
                              pendingCreditCount=len(pending_lines),pendingChargePackGbp=pending_pack,
-                             pendingOctopointsGbp=pending_points,pendingCreditGbp=pending_pack+pending_points,
+                             pendingOctopointsGbp=pending_points,pendingCreditGbp=sum(value for _,value in pending_lines),
                              creditOnly=credit_only,uncertainRateIntervals=uncertain,missingRateIntervals=missing,
                              solarKnownIntervals=solar_known,evBilledIntervals=sum(r['evBilled'] for r in rows),
                              evObservedIntervals=sum(r['evObserved'] for r in rows),

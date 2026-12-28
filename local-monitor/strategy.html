@@ -157,7 +157,7 @@ function money(data){
  let h='<h2>Investment recovery</h2>';
  if(!m){el('money').innerHTML=h+note('Waiting for recorded history.');return}
  h+='<div class="tiles">'+tile('Recorded estimate',gb(m.recoveryGbp))+tile('Investment',gb(r.targetGbp))+'</div>';
- h+=line('Household benefit',gb(m.batteryHouseGrossGbp))+line('Metered export earnings',gb(m.exportGbp))+line('Charging cost',gb(m.gridChargeCostGbp))+line('Charge Pack',gb(m.chargePackRewardGbp))+line('Octopoints',gb(m.octopointsCreditGbp));
+ h+=line('Household benefit',gb(m.batteryHouseGrossGbp))+line('Metered export earnings',gb(m.exportGbp))+line('Charging cost',gb(m.gridChargeCostGbp))+line('Charge Pack',gb(m.chargePackRewardGbp))+line('Weekend Happy Hour',gb(m.weekendHappyHourCreditGbp))+line('Octopoints',gb(m.octopointsCreditGbp));
  h+=note(fmt(m.matchedIntervals,0)+' of '+fmt(m.expectedIntervals,0)+' half-hours matched. Export and credits can include partially covered days.');
  if(scenario)h+=line('Separate early estimate',gb(scenario.pricedSubtotalGbp))+note('Excluded from the recorded figure. Based on daily battery totals and Octopus readings.');
  el('money').innerHTML=h;
