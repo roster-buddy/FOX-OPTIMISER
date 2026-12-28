@@ -86,9 +86,10 @@ function live(data){
  recordRefresh('');
  if(!valid(soc))h+=note('Live battery percentage unavailable.');
  h+=note('Simulation calculated '+time(p.asOf*1000)+' · starting SOC '+pct(p.socPct));
- if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV precaution · current status unverified')+'</span>';
+ if(p.evAssumedUnplugged)h+=note('Simulation assumes the car is still unplugged. Home Assistant reports unplugged and zero power. Ohme connection unverified.');
+ else if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Unplugged reading unverified':'EV precaution · current status unverified')+'</span>';
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
- h+=line('Discharge now',p.holdNow?'On hold':'Allowed');
+ h+=line('Simulated discharge now',p.holdNow?'On hold':'Allowed');
  const reasons=[p.ohmeSlotNow&&'Within reported Ohme times',p.ohmeSlotUpcoming&&'Ohme slot later this half-hour',p.cheap&&'Cheap import',p.sessionSlotNow&&'Free session',p.evPrecaution&&'EV status unverified',['smart','max'].includes(p.ev)&&'EV charging'].filter(Boolean);
  if(p.holdNow&&reasons.length)h+=note(reasons.join(' · '));
  if(p.evPrecaution||['smart','max'].includes(p.ev))h+=note('Later sales assume the car is idle.');
