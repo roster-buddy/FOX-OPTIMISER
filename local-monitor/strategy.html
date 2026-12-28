@@ -71,19 +71,29 @@ function live(data){
  }
  h+=ohme(data);
  if(valid(soc))h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>'+reported+'</small></div><div class="bar"><div style="width:'+soc+'%"></div></div>';
- if(valid(soc)&&Date.now()-stamp>1200000)h+=note('Battery sensor report older than 20 minutes.');
+ const power=data.readings?.inverter_bat_power;
+ const powerStamp=Date.parse(power?.last_reported||power?.last_updated);
+ if(valid(powerStamp)&&valid(power?.value)&&power.status==='available'&&/^(kw|w)$/i.test(power.unit))
+   h+=note('Inverter battery power '+fmt(power.value,3)+' '+power.unit+' · reported '+time(powerStamp));
+ if(valid(soc)&&Date.now()-stamp>1200000)h+=note('Battery percentage last reported '+Math.floor((Date.now()-stamp)/60000)+' min ago.');
+ if(data.connected&&p.status==='unavailable'&&p.reason==='Refreshing simulation'){
+   el('live').innerHTML=h+note('Updating simulation…');
+   return;
+ }
  if(!ok){
+ const plannerError=typeof p.reason==='string'&&/^[A-Za-z]{1,40}Error$/.test(p.reason)?'Planner error · '+p.reason:'Planner error';
  const reason=data.failed?'HomeClaw request timed out or failed':!data.connected?(data.error==='Starting'?'Monitor starting':'Home Assistant refresh failed'):
  p.status==='preview'?(age< -5?'Check device clocks':'Plan expired · '+fmt(age/60,1)+' minutes old'):
- ({'SOC unavailable':'Waiting for a fresh battery reading','outside planning window':'Planning resumes at 05:30','stale solar forecast':'Waiting for fresh solar data','awaiting complete forecast':'Waiting for today’s forecast','awaiting solar store':'Waiting for the solar database','unavailable':'Planner error','awaiting 05:30':'Planning starts at 05:30'})[p.status]||'Waiting for an updated plan';
+ ({'SOC unavailable':'Waiting for a fresh battery reading','outside planning window':'Planning resumes at 05:30','stale solar forecast':'Waiting for fresh solar data','awaiting complete forecast':'Waiting for today’s forecast','awaiting solar store':'Waiting for the solar database','unavailable':plannerError,'awaiting 05:30':'Planning starts at 05:30'})[p.status]||'Waiting for an updated plan';
  const minutes=Math.floor((Date.now()-stamp)/60000);
  const detail=p.status==='SOC unavailable'&&data.connected&&minutes>=20
-   ? 'Battery reading '+minutes+' minutes old · limit 20 minutes' : reason;
+   ? 'Waiting for newer battery data before simulating discharge' : reason;
  recordRefresh(detail);
  const cached=valid(lastSoc?.value)&&valid(lastSoc?.stamp);
  const stampText=cached?new Date(lastSoc.stamp).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'';
  el('live').innerHTML=h+(valid(soc)?'':cached?'<b class="big">'+pct(lastSoc.value)+'</b>'+note('Last reported '+stampText+' · not live'):note('No recent charge reading'))+'<span class="tag">'+detail+'</span>'+note('Sales hidden until the plan refreshes.');return}
  recordRefresh('');
+ if(p.assumedSoc)h+=note('Estimate only · using the last percentage for up to one hour while inverter power reports remain recent. Current charge is unconfirmed.');
  if(!valid(soc))h+=note('Live battery percentage unavailable.');
  h+=note('Simulation calculated '+time(p.asOf*1000)+' · starting SOC '+pct(p.socPct));
  if(p.evAssumedUnplugged)h+=note('Simulation assumes the car is still unplugged. Home Assistant reports unplugged and zero power. Ohme connection unverified.');
@@ -205,10 +215,15 @@ async function get(path){
  try{const res=await fetch('/api/'+path,{cache:'no-store',signal:controller.signal});if(!res.ok)throw Object.assign(Error(),{status:res.status});return await res.json()}
  finally{clearTimeout(timer)}
 }
-let liveRequest=null,historyBusy=false;
+let liveRequest=null,historyBusy=false,retriedFetch=null;
 function refreshLive(){
  if(liveRequest)return liveRequest;
- liveRequest=get('live').then(data=>{live(data);const fresh=data.connected&&valid(data.fetched_at)&&Date.now()/1000-data.fetched_at<=120;
+ liveRequest=get('live').then(data=>{live(data);
+ if(data.connected&&data.dynamicPreview?.reason==='Refreshing simulation'&&retriedFetch!==data.fetched_at){
+   retriedFetch=data.fetched_at;
+   setTimeout(()=>refreshLive().catch(()=>{}),2000);
+ }
+ const fresh=data.connected&&valid(data.fetched_at)&&Date.now()/1000-data.fetched_at<=120;
  el('status').textContent=fresh?'Home Assistant read '+time(data.fetched_at*1000)+' · London':'Home Assistant update delayed or unavailable';
  el('status').className=fresh?'note':'warn';}).catch(err=>{live({failed:true});el('status').textContent='Live refresh failed · retrying';el('status').className='warn';throw err}).finally(()=>{liveRequest=null});
  return liveRequest;

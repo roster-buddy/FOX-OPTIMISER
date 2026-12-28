@@ -77,6 +77,25 @@ class DynamicTests(unittest.TestCase):
         outcome=v.replay(rows,8,8,self.plan,'fixed',0,{t:json.loads(raw)})
         self.assertIn('deltaBeforeCreditsGbp',outcome)
 
+    def test_older_percentage_requires_recent_inverter_and_monitor(self):
+        def ago(seconds):
+            return datetime.fromtimestamp(self.ts-seconds,d.UK).isoformat()
+        self.payload['fetched_at']=self.ts
+        self.r['soc'].update(value=75,last_reported=ago(2160))
+        self.r['inverter_bat_power']=dict(value=-.17,unit='kW',status='available',last_reported=ago(300))
+        result=self.preview()
+        self.assertTrue(result['assumedSoc'])
+        self.assertEqual(result['socPct'],75)
+        self.assertEqual(self.r['soc']['last_reported'],ago(2160))
+        self.r['inverter_bat_power']['last_reported']=ago(421)
+        self.assertEqual(self.preview()['status'],'SOC unavailable')
+        self.r['inverter_bat_power']['last_reported']=ago(60)
+        self.payload['fetched_at']=self.ts-121
+        self.assertEqual(self.preview()['status'],'SOC unavailable')
+        self.payload['fetched_at']=self.ts
+        self.r['soc']['last_reported']=ago(3601)
+        self.assertEqual(self.preview()['status'],'SOC unavailable')
+
     def test_stale_soc(self):
         self.r['soc']['last_reported']='2026-12-26T12:00:00Z'
         self.assertEqual(self.preview()['status'],'SOC unavailable')
