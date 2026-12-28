@@ -52,19 +52,26 @@ def fetch_rates(times, region):
     return {t:prices[t] for t in times if t in prices}
 
 
-def blocked_times(times, schedule):
-    blocked = set()
+def charge_ranges(schedule):
     for pair in schedule.split(',') if schedule else []:
         bounds = []
         for clock in pair.strip().split('-'):
             dt = datetime.strptime(clock,'%H:%M')
             bounds.append(dt.hour*60+dt.minute)
         a,b = bounds
-        ranges = [(a,b)] if a < b else [(a,1440),(0,b)]
+        yield from ([(a,b)] if a < b else [(a,1440),(0,b)])
+
+
+def blocked_times(times, schedule, *, now=None):
+    blocked = set()
+    for lo,hi in charge_ranges(schedule):
         for t in times:
             local = datetime.fromtimestamp(t,UK)
             start = local.hour*60+local.minute
-            if any(start < hi and start+30 > lo for lo,hi in ranges):
+            end = start+30
+            if now is not None and t <= now < t+1800:
+                start += (now-t)/60
+            if start < hi and end > lo:
                 blocked.add(t)
     return blocked
 

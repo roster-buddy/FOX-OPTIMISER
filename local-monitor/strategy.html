@@ -43,8 +43,11 @@ function ohme(data){
  const recent=x=>data.connected&&x?.status==='available'&&Date.now()-stamp(x)>=-1000&&Date.now()-stamp(x)<=180000;
  const labels=new Map([['plugged_in','Plugged in'],['plugged','Plugged in'],['unplugged','Unplugged'],['charging','Charging'],['paused','Paused'],['finished','Finished'],['idle','Idle']]);
  const kw=recent(power)&&valid(power.value)&&power.value>=0?power.value/({w:1000,kw:1}[String(power.unit).toLowerCase()]||NaN):NaN;
- let h=line('Ohme',valid(kw)&&kw>.05?'Drawing '+fmt(kw,2)+' kW':recent(state)&&labels.get(state.value)||'Status unverified');
- if(data.connected&&!recent(state)&&state?.status==='available'&&labels.has(state.value)&&stamp(state)<=Date.now())h+=note('Last reported · '+labels.get(state.value)+' · '+Math.floor((Date.now()-stamp(state))/60000)+' min ago');
+ const previous=state?.status==='available'&&labels.get(state.value)&&stamp(state)<=Date.now();
+ let h=line('Ohme',valid(kw)&&kw>.05?'Drawing '+fmt(kw,2)+' kW':recent(state)&&labels.get(state.value)||(previous?'Last reported · '+labels.get(state.value):'Status unverified'));
+ if(!recent(state)&&previous)h+=note(Math.floor((Date.now()-stamp(state))/60000)+' min ago · current status unverified');
+ if(!recent(power)&&power?.status==='available'&&valid(power.value)&&power.value>=0&&/^(kw|w)$/i.test(power.unit)&&stamp(power)<=Date.now())
+   h+=note('Last power '+fmt(power.value,2)+' '+power.unit+' · '+Math.floor((Date.now()-stamp(power))/60000)+' min ago');
  const list=typeof slots?.value==='string'?slots.value.split(/,\s*/):[];
  if(!data.connected||slots?.status!=='available'||!list.length||!list.every(x=>/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(x)))return h+note('Charging times unavailable');
  const when=valid(stamp(slots))?new Date(stamp(slots)).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'time unknown';
@@ -61,7 +64,12 @@ function live(data){
    try{sessionStorage.setItem('fox.lastSoc',JSON.stringify(lastSoc))}catch{}
  }
  const reported=valid(stamp)?'Reported '+new Date(stamp).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Time unknown';
- let h='<h2>Today · Battery</h2>'+ohme(data);
+ let h='<h2>Today · Battery</h2>';
+ if(valid(data.fetched_at)){
+   const age=Math.max(0,Math.floor(Date.now()/1000-data.fetched_at));
+   h+=note('Last Home Assistant read '+age+' s ago'+(age>120?' · delayed':''));
+ }
+ h+=ohme(data);
  if(valid(soc))h+='<div class="row"><b class="big">'+pct(soc)+'</b><small>'+reported+'</small></div><div class="bar"><div style="width:'+soc+'%"></div></div>';
  if(valid(soc)&&Date.now()-stamp>1200000)h+=note('Battery sensor report older than 20 minutes.');
  if(!ok){
@@ -78,10 +86,10 @@ function live(data){
  recordRefresh('');
  if(!valid(soc))h+=note('Live battery percentage unavailable.');
  h+=note('Simulation calculated '+time(p.asOf*1000)+' · starting SOC '+pct(p.socPct));
- if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV status unknown')+'</span>';
+ if(p.evPrecaution)h+='<span class="tag">'+(valid(p.evLastUnpluggedAgeSeconds)?'Last unplugged '+Math.floor(p.evLastUnpluggedAgeSeconds/3600)+'h ago · unverified':'EV precaution · current status unverified')+'</span>';
  else h+=note('EV · '+({idle:'Idle',smart:'Smart charging',max:'Max charging'}[p.ev]||'Unconfirmed'));
  h+=line('Discharge now',p.holdNow?'On hold':'Allowed');
- const reasons=[p.ohmeSlotNow&&'Ohme slot',p.cheap&&'Cheap import',p.sessionSlotNow&&'Free session',p.evPrecaution&&'EV status unverified',['smart','max'].includes(p.ev)&&'EV charging'].filter(Boolean);
+ const reasons=[p.ohmeSlotNow&&'Within reported Ohme times',p.ohmeSlotUpcoming&&'Ohme slot later this half-hour',p.cheap&&'Cheap import',p.sessionSlotNow&&'Free session',p.evPrecaution&&'EV status unverified',['smart','max'].includes(p.ev)&&'EV charging'].filter(Boolean);
  if(p.holdNow&&reasons.length)h+=note(reasons.join(' · '));
  if(p.evPrecaution||['smart','max'].includes(p.ev))h+=note('Later sales assume the car is idle.');
  h+=line('Home until 23:30',k(p.homeKwh))+line('Solar until 23:30',k(p.solarKwh));

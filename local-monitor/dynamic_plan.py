@@ -147,7 +147,7 @@ def closing(soc, rows, sales):
 
 
 def refresh(store, payload, now):
-    from export_demo import blocked_times
+    from export_demo import blocked_times, charge_ranges
     local = datetime.fromtimestamp(now,UK)
     day = str(local.date())
     if not 320 <= minute(now) < 1410:
@@ -166,7 +166,7 @@ def refresh(store, payload, now):
     plan = json.loads(row[0]) if row else {}
     readings = payload['readings']
     clocks = readings.get('ev_charge_slots',{}).get('value')
-    blocked = blocked_times(slots(local.date()),clocks)
+    blocked = blocked_times(slots(local.date()),clocks,now=now)
     def build(start):
         return inputs(payload,now,demand,solar,start,blocked,plan.get('bufferPct',10),plan.get('importP',3.3))
     live = build(now)
@@ -185,7 +185,8 @@ def refresh(store, payload, now):
         summary['status']='awaiting 05:30'
     else:
         current = live['rows'][0][0]
-        summary['ohmeSlotNow'] = current in blocked
+        summary['ohmeSlotNow'] = any(lo <= minute(now) < hi for lo,hi in charge_ranges(clocks))
+        summary['ohmeSlotUpcoming'] = current in blocked and not summary['ohmeSlotNow']
         summary['sessionSlotNow'] = any(
             e.get('status') == 'joined' and e.get('kind') in ('happyHour','powerUp','powerUpOrHappyHour')
             and e['start'] < (current+1800)*1000 and e['end'] > current*1000
