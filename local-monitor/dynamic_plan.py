@@ -173,6 +173,24 @@ def refresh(store, payload, now):
     soc = number(readings,'soc',now)
     summary = dict(status='preview',day=day,asOf=now,socPct=soc,ev=live['ev'],
                    frozenPlan=bool(plan),solarIssued=solar['issued'],cheap=live['cheap'])
+    # A recently read HA state with an older percentage can support a labelled
+    # preview when separate inverter telemetry is recent. Never redate the SOC.
+    if soc is None and payload.get('connected') is True:
+        raw = readings.get('soc',{})
+        power_state = readings.get('inverter_bat_power',{})
+        fetched = payload.get('fetched_at')
+        stamp, power_stamp = timestamp(raw), timestamp(power_state)
+        value, watts = raw.get('value'), power_state.get('value')
+        if (type(fetched) in (int,float) and 0 <= now-fetched <= 120
+                and raw.get('status')=='available' and raw.get('unit')=='%'
+                and type(value) in (int,float) and 0 <= value <= 100
+                and stamp is not None and 1200 < now-stamp <= 3600
+                and power_state.get('status')=='available'
+                and str(power_state.get('unit')).lower() in ('w','kw')
+                and type(watts) in (int,float) and math.isfinite(watts)
+                and power_stamp is not None and 0 <= now-power_stamp <= 420):
+            soc = value
+            summary.update(socPct=value, assumedSoc=True)
     age = last_unplugged(payload,now)
     summary['evLastUnpluggedAgeSeconds'] = age
     stale_pair = age is not None and live['ev']=='unknown'
