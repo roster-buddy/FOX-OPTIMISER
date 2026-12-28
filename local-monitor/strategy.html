@@ -159,7 +159,30 @@ function money(data){
  h+='<div class="tiles">'+tile('Recorded estimate',gb(m.recoveryGbp))+tile('Investment',gb(r.targetGbp))+'</div>';
  h+=line('Household benefit',gb(m.batteryHouseGrossGbp))+line('Metered export earnings',gb(m.exportGbp))+line('Charging cost',gb(m.gridChargeCostGbp))+line('Charge Pack',gb(m.chargePackRewardGbp))+line('Weekend Happy Hour',gb(m.weekendHappyHourCreditGbp))+line('Octopoints',gb(m.octopointsCreditGbp));
  h+=note(fmt(m.matchedIntervals,0)+' of '+fmt(m.expectedIntervals,0)+' half-hours matched. Export and credits can include partially covered days.');
- if(scenario)h+=line('Separate early estimate',gb(scenario.pricedSubtotalGbp))+note('Excluded from the recorded figure. Based on daily battery totals and Octopus readings.');
+ if(scenario){
+   h+=line('Early estimate',gb(scenario.pricedSubtotalGbp))+note(scenario.pricedDays+' of '+scenario.expectedDays+' early days estimated from daily totals. EV use cannot be separated for these days.');
+   if(valid(m.recoveryGbp)&&valid(scenario.pricedSubtotalGbp)&&r.targetGbp>0){
+     const combined=m.recoveryGbp+scenario.pricedSubtotalGbp;
+     h+=line('Combined estimate',gb(combined))+line('Estimated recovery',fmt(100*combined/r.targetGbp,2)+'%')+line('Remaining investment',gb(Math.max(0,r.targetGbp-combined)));
+     h+=note('Includes the early estimate once. Missing half-hours can omit savings or costs.');
+   }
+ }
+ const gaps=(r.days||[]).filter(d=>d.expectedIntervals>d.matchedIntervals);
+ const open=el('money').querySelector('details[open]');
+ h+='<details '+(open?'open':'')+'><summary>Data gaps · '+gaps.length+' days</summary>';
+ h+=note('Reporting days end at 23:30 London time. Missing half-hours by source can overlap. Rate uncertainty is counted separately.');
+ h+=line('Uncertain rates',m.uncertainRateIntervals);
+ for(const d of gaps.reverse()){
+   const missing=[['Fox',d.foxIntervals],['Import',d.meterImportIntervals],['Export',d.meterExportIntervals],['Supplier costs',d.supplierIntervals]]
+     .filter(([,n])=>n<d.expectedIntervals).map(([label,n])=>label+' '+(d.expectedIntervals-n));
+   h+=line(day(d.day),d.matchedIntervals+' / '+d.expectedIntervals+' matched')+note(missing.join(' · ')||'Readings could not be reconciled');
+ }
+ const attempts=Object.entries(r.foxRepairAttempts||{});
+ if(attempts.length){
+   h+=note('Recent FoxCloud retries by calendar date. An attempt does not guarantee recovery.');
+   for(const [date,stamp] of attempts)h+=line(day(date),new Date(stamp*1000).toLocaleString('en-GB',{timeZone:'Europe/London'}));
+ }
+ h+='</details>';
  el('money').innerHTML=h;
 }
 let scores=[];

@@ -391,7 +391,10 @@ def report(db, history, now, ohme_evidence=None):
                              **totals))
             day += timedelta(days=1)
     months = sorted({d['day'][:7] for d in days},reverse=True)
-    return dict(quality=QUALITY, installation=first.isoformat(), targetGbp=TARGET,
+    attempts={}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='foxcloud_repair_attempts'").fetchone():
+        attempts=dict(db.execute('SELECT day,attempted FROM foxcloud_repair_attempts ORDER BY attempted DESC LIMIT 12'))
+    return dict(foxRepairAttempts=attempts,quality=QUALITY, installation=first.isoformat(), targetGbp=TARGET,
                 chargingAudit=audit, earlyDailyScenario=scenario, assumptions=ASSUMPTIONS, days=days,
                 months=[dict(month=m,**aggregate([d for d in days if d['day'].startswith(m)])) for m in months],
                 lifetime=aggregate(days), forecast=None, verifiedEvExclusion=False)

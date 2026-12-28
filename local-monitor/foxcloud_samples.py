@@ -27,7 +27,7 @@ VARIABLES={
 }
 POWER=set(VARIABLES.values())-{'soc','residual'}
 MAX_GAP=450
-REPAIR_DAYS=21
+REPAIR_COOLDOWN_DAYS=7
 REPAIR_LIMIT=6
 MIN_SLOT_SECONDS=1710
 
@@ -171,7 +171,7 @@ def summary(rows,start,end):
 
 def repair_dates(path, end):
     """Rotate bounded retries through missing civil days; never invent readings."""
-    earliest=max(finance.INSTALLATION,end-timedelta(days=REPAIR_DAYS))
+    earliest=finance.INSTALLATION
     recent=max(earliest,end-timedelta(days=3))
     if earliest>=recent:
         return []
@@ -185,12 +185,15 @@ def repair_dates(path, end):
             points=db.execute('SELECT time,value FROM foxcloud_samples WHERE metric=? AND time>=? AND time<=? ORDER BY time',
                               (metric,lo-MAX_GAP,hi+MAX_GAP)).fetchall()
             windows.append(integrate(points,lo,hi,slots=True)[2])
+    # Retry older gaps weekly at most, including days the supplier no longer serves.
+    cutoff=finance.civil_start(end-timedelta(days=REPAIR_COOLDOWN_DAYS))
     gaps=[]
     day=earliest
     while day<recent:
         a,b=finance.civil_start(day),finance.civil_start(day+timedelta(days=1))
         if any(w.get(t,[0,0])[1]<MIN_SLOT_SECONDS for t in range(a,b,1800) for w in windows):
-            gaps.append(day)
+            if attempts.get(day.isoformat(),0)<=cutoff:
+                gaps.append(day)
         day+=timedelta(days=1)
     return sorted(gaps,key=lambda d:(attempts.get(d.isoformat(),0),-d.toordinal()))[:REPAIR_LIMIT]
 
@@ -228,7 +231,9 @@ def run(credentials,path,recent=False,now=None,repair=False):
         else:
             with sqlite3.connect(path,timeout=30) as db:
                 accounting.initialize(db)
-                db.executemany('INSERT OR REPLACE INTO foxcloud_samples VALUES (?,?,?,?,?)',
+                # Historical repairs fill holes without replacing stored observations.
+                action='IGNORE' if day in repairs else 'REPLACE'
+                db.executemany(f'INSERT OR {action} INTO foxcloud_samples VALUES (?,?,?,?,?)',
                                [(*row,now) for row in pending])
                 rows=db.execute('SELECT time,metric,value,quality FROM foxcloud_samples WHERE time>=? AND time<? ORDER BY time,metric',(start,stop)).fetchall()
                 report=summary(rows,start,stop)

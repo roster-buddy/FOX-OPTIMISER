@@ -103,6 +103,22 @@ class SampleTests(unittest.TestCase):
                 db.execute("DELETE FROM foxcloud_samples WHERE metric='discharge' AND time>? AND time<?",(a+3600,a+5400))
             self.assertIn(complete,samples.repair_dates(path,end))
 
+    def test_repair_since_installation_and_cooldown(self):
+        end=date(2026,12,28)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'db'
+            samples.repair_dates(path,end)
+            first=finance.INSTALLATION
+            with sqlite3.connect(path) as db:
+                db.executemany('INSERT INTO foxcloud_repair_attempts VALUES (?,?)',
+                    [(str(first+timedelta(days=i)),finance.civil_start(end))
+                     for i in range(1,(end-first).days)])
+            self.assertEqual(samples.repair_dates(path,end),[first])
+            with sqlite3.connect(path) as db:
+                db.execute('INSERT INTO foxcloud_repair_attempts VALUES (?,?)',
+                           (str(first),finance.civil_start(end)))
+            self.assertEqual(samples.repair_dates(path,end),[])
+
     def test_nominal_gap_and_overlap_not_verified_savings(self):
         day=date(2026,11,2);start=finance.civil_start(day)
         d=samples.summary([(start,'soc',50,'offset'),(start+86100,'soc',60,'offset')]+[(t,'discharge',2,'offset') for t in range(start,start+2100,300)],start,start+86400)
