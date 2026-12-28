@@ -181,7 +181,8 @@ def refresh_credits(credentials,path,token=None):
     import kraken_rewards
     if token is None:
         token=request(AUTH,dict(key=credentials['api_key']))['obtainKrakenToken']['token']
-    rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-05')
+    rewards=kraken_rewards.read_transactions(request,token,credentials['account_id'],'2026-10-01')
+    rewards=[r for r in rewards if r[1]>='2026-10-05' or r[2]=='weekend-happy-hour']
     with sqlite3.connect(path,timeout=30) as db:
         kraken_rewards.save(db,rewards,snapshot=True)
     print(str(len(rewards))+' explicitly titled credit transactions checked; posted credits count regardless of statement issuance; statement duplicates reconciled.')
