@@ -44,6 +44,11 @@ def run(db, store, lat, lon, now, clock):
     store.execute("CREATE TABLE IF NOT EXISTS latest(day TEXT PRIMARY KEY, detail TEXT)")
     store.execute("CREATE TABLE IF NOT EXISTS calibration(day TEXT PRIMARY KEY, scale REAL, n INTEGER, low REAL, high REAL)")
     actual = readings(db, civil_start(today-90*DAY), civil_start(today))
+    try:
+        from solar_accuracy import save
+        save(store,actual,today)
+    except (sqlite3.Error, ValueError, TypeError, KeyError, ImportError) as error:
+        print('Solar validation unavailable',type(error).__name__)
     pairs = scores(store, actual, today)
     for days in (7,30,90):
         errors = [pred-real for d,pred,real in pairs if d >= today-days*DAY]

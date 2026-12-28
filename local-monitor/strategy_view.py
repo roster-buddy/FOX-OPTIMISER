@@ -21,6 +21,10 @@ def view(directory, now):
             row = db.execute('SELECT detail FROM '+table+' WHERE day=?',(tomorrow,)).fetchone()
             if row:
                 result[key] = json.loads(row[0])
+        if 'solar_accuracy' in tables:
+            row=db.execute('SELECT detail FROM solar_accuracy WHERE id=1').fetchone()
+            if row:
+                result['solarAccuracy']=json.loads(row[0])
         if 'strategy_history' in tables:
             result['stages'] = [r[0] for r in db.execute(
                 'SELECT stage FROM strategy_history WHERE day=? ORDER BY saved',(tomorrow,))]
