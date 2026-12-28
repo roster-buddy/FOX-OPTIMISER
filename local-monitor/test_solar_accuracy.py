@@ -47,3 +47,18 @@ class SolarAccuracyTests(unittest.TestCase):
         self.issued='2026-10-25T11:00:00+00:00'
         self.add()
         self.assertFalse(save(self.db,self.actual,self.now)['rows'])
+
+    def test_opposite_errors_do_not_cancel_across_noon(self):
+        morning=self.noon-1800
+        self.actual[morning]=1
+        w=save(self.db,self.actual,self.now)['windows'][1]
+        self.assertEqual(w['mae'],0)
+        self.assertEqual([x['bias'] for x in w['split']],[-1,1])
+        del self.actual[morning]
+        self.assertFalse(save(self.db,self.actual,self.now)['windows'][1]['split'])
+
+    def test_summer_noon_is_eleven_utc(self):
+        from solar_report import periods
+        from datetime import datetime,timezone
+        noon=datetime(2026,7,1,11,tzinfo=timezone.utc).timestamp()
+        self.assertEqual(periods([noon-1800,noon]),([noon-1800],[noon]))

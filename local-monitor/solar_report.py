@@ -53,6 +53,14 @@ def slots(day):
     return range(civil_start(day), civil_start(day+DAY), 1800)
 
 
+def periods(times):
+    """Split the scoring window at London noon, including summer time."""
+    morning, afternoon = [], []
+    for t in times:
+        (morning if datetime.fromtimestamp(t, UK).hour < 12 else afternoon).append(t)
+    return morning, afternoon
+
+
 def calibrate(today, past, actual):
     training, test = [], []
     for age in range(60, 0, -1):
@@ -83,6 +91,17 @@ def report(db, lat, lon, today):
         print(day, 'forecast / Meter 2 kWh', round(prediction, 2), round(measured, 2))
     if test:
         print('Mean absolute error kWh/day', round(mean(abs(p-y) for _, p, y in test), 2))
+        for i, label in enumerate(('Before noon', 'From noon')):
+            errors=[]
+            for day, _, _ in test:
+                times=periods(t for t in slots(day) if 3 <= t//3600 % 24 < 22)[i]
+                errors.append(sum(past[t]*scale-actual[t] for t in times))
+            print(label, 'London | MAE / bias kWh',round(mean(map(abs,errors)),3),round(mean(errors),3))
+    for day in (today-age*DAY for age in range(7,0,-1)):
+        times=[t for t in slots(day) if 3 <= t//3600 % 24 < 22]
+        gaps=[sum(t not in source for t in times) for source in (past,actual)]
+        if any(gaps):
+            print(day,'excluded | missing half-hours weather / usable Meter 2',*gaps)
     future = weather(lat, lon, today, today+2*DAY, False)
     tomorrow = today + DAY
     if not all(t in future for t in slots(tomorrow)):

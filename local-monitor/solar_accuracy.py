@@ -4,7 +4,7 @@ import json
 import math
 from statistics import mean
 import sqlite3
-from solar_report import DAY, UK, civil_start, readings, slots
+from solar_report import DAY, UK, civil_start, readings, slots, periods
 
 
 def prediction(raw, day, times, final):
@@ -41,7 +41,13 @@ def save(store,actual,today):
             continue
         missing=sum(t not in actual for t in times)
         measured=None if missing else sum(actual[t] for t in times)
-        rows.append(dict(day=key,evening=first,final=last,actual=measured,missing=missing))
+        split={}
+        if not missing:
+            for label,part in zip(('morning','afternoon'),periods(times)):
+                split[label]=dict(actual=sum(actual[t] for t in part),
+                                  evening=prediction(evening.get(key),day,part,False),
+                                  final=prediction(final.get(key),day,part,True))
+        rows.append(dict(day=key,evening=first,final=last,actual=measured,missing=missing,split=split))
     windows=[]
     for n in (7,30,90):
         complete=[r for r in rows if r['day']>=str(today-n*DAY) and r['actual'] is not None]
@@ -49,7 +55,15 @@ def save(store,actual,today):
         paired=[r for r in complete if r['evening'] is not None and r['final'] is not None]
         def mae(field):
             return mean(abs(r[field]-r['actual']) for r in paired) if paired else None
-        windows.append(dict(days=n,count=len(errors),mae=mean(map(abs,errors)) if errors else None,
+        split=[]
+        for source in ('evening','final'):
+            for label in ('morning','afternoon'):
+                parts=[r['split'][label] for r in complete if r[source] is not None]
+                if parts:
+                    diffs=[p[source]-p['actual'] for p in parts]
+                    split.append(dict(source=source,period=label,count=len(parts),
+                                      bias=mean(diffs),mae=mean(map(abs,diffs))))
+        windows.append(dict(split=split,days=n,count=len(errors),mae=mean(map(abs,errors)) if errors else None,
                             bias=mean(errors) if errors else None,paired=len(paired),
                             pairedEvening=mae('evening'),pairedFinal=mae('final')))
     report=dict(asOf=str(today),windows=windows,rows=rows)
