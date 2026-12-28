@@ -136,6 +136,30 @@ class OhmePreviewTests(unittest.TestCase):
     setUp = DynamicTests.setUp
     preview = DynamicTests.preview
 
+    def test_elapsed_slot_does_not_block_rest_of_half_hour(self):
+        self.r['ev_charge_slots'] = dict(value='12:00-12:28, 23:30-05:26')
+        result = self.preview()
+        self.assertFalse(result['ohmeSlotNow'])
+        self.assertFalse(result['holdNow'])
+        del self.r['ev_status']
+        del self.r['ev_power']
+        self.assertTrue(self.preview()['holdNow'])
+
+    def test_upcoming_slot_stays_protected(self):
+        self.r['ev_charge_slots'] = dict(value='12:00-12:02, 12:29-13:00')
+        result = self.preview()
+        self.assertFalse(result['ohmeSlotNow'])
+        self.assertTrue(result['ohmeSlotUpcoming'])
+        self.assertTrue(result['holdNow'])
+
+    def test_overnight_boundary(self):
+        from export_demo import blocked_times
+        start = self.times[10]
+        blocked = blocked_times(self.times, '23:30-05:26', now=start+26*60)
+        self.assertNotIn(start, blocked)
+        self.assertIn(self.times[-1], blocked)
+        self.assertIn(start, blocked_times(self.times, '23:30-05:26', now=start+26*60-1))
+
     def test_protected_load(self):
         self.r['ev_charge_slots'] = dict(value='12:15-12:30')
         before = self.preview()
