@@ -226,6 +226,25 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(out['months'][0]['recoveryGbp'],2.50)
 
 
+    def test_happy_hour_only_posted_since_installation(self):
+        import kraken_rewards
+        with sqlite3.connect(':memory:') as db:
+            accounting.initialize(db)
+            items=[(str(i),day,'weekend-happy-hour',amount,status)
+                   for i,(day,amount,status) in enumerate([
+                       ('2026-10-04',23,'issued'),('2026-10-04',9,'issued'),
+                       ('2026-11-01',149,'issued'),('2026-11-01',63,'issued'),
+                       ('2026-11-09',1,'issued'),('2026-11-09',1,'pending'),
+                       ('2026-11-09',100,'excluded')])]
+            for _ in range(2):
+                kraken_rewards.save(db,items,snapshot=True)
+            out=recovery.report(db,accounting.read(db),finance.civil_start(date(2026,11,11)))
+            for total in (out['lifetime'],out['months'][0]):
+                self.assertAlmostEqual(total['recoveryGbp'],2.14)
+                self.assertAlmostEqual(total['weekendHappyHourCreditGbp'],2.14)
+                self.assertEqual(total['rewardCount'],4)
+            self.assertAlmostEqual(next(d for d in out['days'] if d['day']=='2026-11-09')['recoveryGbp'],.02)
+
     def test_today_credit_only_and_future_excluded(self):
         import kraken_rewards
         with sqlite3.connect(':memory:') as db:
